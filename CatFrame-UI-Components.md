@@ -1,4 +1,4 @@
-
+# CatFrame UI Components
 
 These are the UI building blocks provided by [CatFrame](https://github.com/song682/CatFrame) — the library mod that CreateWorldUI (6.0.0+) depends on. If you're writing a custom tab or any screen that needs cycling buttons, panel rendering, or the tab system, this is your go-to reference.
 
@@ -207,14 +207,18 @@ public class MyCustomTab extends AbstractScreenTab {
 | `getTabCount()` | Get the total number of registered tabs. |
 | `getTabBar()` | Get the optional `TabBar` associated with this manager, or `null`. |
 
-When using a `TabBar`, construct `TabManager` with the 5-parameter constructor:
+Two ways to construct a `TabManager` — both require a `barId` so it knows which bucket of tabs to load:
 
 ```java
+// Option 1: With a TabBar — barId is taken from bar.getBarId() automatically
 TabBar bar = new MyModTabBar();
 TabManager manager = new TabManager(screen, buttonList, width, height, bar);
+
+// Option 2: With a bare barId string — no TabBar, no custom background
+TabManager manager = new TabManager(screen, buttonList, width, height, "my_mod_bar");
 ```
 
-The 4-parameter constructor still works without a `TabBar` for full backward compatibility.
+Either way, `TabManager` only loads entries registered under that specific `barId` — tabs from other bars won't leak in.
 
 ### TabState
 
@@ -287,7 +291,7 @@ public class MyModTabBar extends TabBar {
 
 > **Notes**: Although except bar ID, rest of these are optional and can leave it unimplemented, this will end up with a soild black fill.
 > Which means: `public MyModTabBar() {super("my_mod_bar");}` equals 
-> ```
+> ```java
 > public MyModTabBar() {
 >   super("my_mod_bar");
 >   setBackgroundColor("0XFF000000");
@@ -299,13 +303,13 @@ public class MyModTabBar extends TabBar {
 ### Usage with TabManager
 
 ```java
-// 1. Register tabs during preInit (as before)
-TabRegistry.registerTab(MyCustomTab::new, 103, "mymod.tab.custom", 5);
+// 1. Register tabs during preInit — specify which bar they belong to
+TabRegistry.registerTab("my_mod_bar", MyCustomTab::new, 103, "mymod.tab.custom", 5);
 
-// 2. Create your TabBar
-TabBar bar = new MyModTabBar();
+// 2. Create your TabBar (its barId must match what you registered under)
+TabBar bar = new MyModTabBar(); // super("my_mod_bar") inside
 
-// 3. Pass it to TabManager
+// 3. Pass it to TabManager — only "my_mod_bar" entries get loaded
 TabManager manager = new TabManager(screen, buttonList, width, height, bar);
 ```
 
@@ -315,28 +319,31 @@ TabManager manager = new TabManager(screen, buttonList, width, height, bar);
 
 **Package**: `decok.dfcdvadstf.catframe.ui.tab.TabRegistry`
 
-The static registry for external mods to register custom tabs. Register your tabs during mod init, and when the screen opens, `TabManager` freezes the registry and creates all the tabs. Simple as that.
+The static registry for external mods to register custom tabs. Entries are **bucketed by `barId`** — so a statistics screen's tabs won't pollute the create-world screen, and vice versa. Register your tabs during mod init with the target `barId`, and when the corresponding screen opens, `TabManager` freezes that bucket and creates only its own tabs.
 
 ### Key Methods
 
 | Method | What it does |
 |---|---|
-| `registerTab(Supplier<Tab>, int tabId, String nameKey, int priority)` | Register a tab with factory, ID, name key, and priority. |
-| `registerTab(Supplier<Tab>, int tabId, String nameKey)` | Same thing, but priority defaults to `tabId`. |
-| `getEntries()` | Get all entries sorted by priority (unmodifiable). |
-| `isFrozen()` | Check if the registry is frozen (GUI already initialized). |
-| `freeze()` | Freeze the registry. Called internally by `TabManager`. |
+| `registerTab(String barId, Supplier<Tab>, int tabId, String nameKey, int priority)` | Register a tab to a specific bar with factory, ID, name key, and priority. |
+| `registerTab(String barId, Supplier<Tab>, int tabId, String nameKey)` | Same thing, but priority defaults to `tabId`. |
+| `getEntries(String barId)` | Get all entries for that bar, sorted by priority (unmodifiable). |
+| `isFrozen(String barId)` | Check if a specific bar's bucket is frozen. |
+| `freeze(String barId)` | Freeze a bar's bucket. Called internally by `TabManager`. |
+| `clear(String barId)` | Clear a specific bar's bucket (testing/reset). |
+| `clearAll()` | Clear everything (testing/reset). |
 
 ### Parameters
 
 | Parameter | Type | What it means |
 |---|---|---|
+| `barId` | `String` | Which bar this tab belongs to. Must match the `TabBar`'s `barId` (or the string you pass to `TabManager`). |
 | `factory` | `Supplier<Tab>` | A factory that creates your `Tab` instance. Called once when `TabManager` is constructed. |
-| `tabId` | `int` | Unique tab ID. Built-in tabs use 100–102, so **start from 103**. |
+| `tabId` | `int` | Unique tab ID **within a bar**. Built-in tabs use 100–102, so **start from 103**. |
 | `nameKey` | `String` | Localization key for the tab name (like `"mymod.tab.custom"`). |
 | `priority` | `int` | Sort order — lower comes first. Defaults to `tabId` if not specified. Built-in tabs use 0, 1, 2. |
 
-Entries are sorted by `priority` ascending, then `tabId` ascending as a tiebreaker.
+Entries are sorted by `priority` ascending, then `tabId` ascending as a tiebreaker. The uniqueness check for `tabId` only applies within the same `barId` bucket — two different bars can safely share the same numeric ID.
 
 ### Registration Example
 
@@ -354,7 +361,9 @@ public class MyMod {
 
     @Mod.EventHandler
     public void preInit(FMLPreInitializationEvent event) {
+        // Register to the "create_world" bar — only shows up on that screen
         TabRegistry.registerTab(
+            "create_world",          // Target bar ID
             MyCustomTab::new,        // Supplier<Tab> factory
             103,                     // Unique tab ID (start from 103)
             "mymod.tab.custom",      // Localization key
@@ -371,8 +380,9 @@ mymod.tab.custom=My Tab
 
 ### Things to Keep in Mind
 
-- **Register early** — like `FMLPreInitializationEvent`. Once `TabManager` is constructed the registry freezes, and registering after that throws an `IllegalStateException`.
-- **Tab IDs must be unique** — duplicate IDs throw an `IllegalArgumentException`.
+- **Register early** — like `FMLPreInitializationEvent`. Once `TabManager` is constructed for a given bar, that bar's bucket freezes; registering to it after that throws an `IllegalStateException`.
+- **Tab IDs must be unique within a bar** — duplicate IDs in the same bucket throw an `IllegalArgumentException`. Different bars can reuse the same numeric IDs without conflict.
+- **`barId` must match** — the string you pass to `registerTab()` must be the same as the `TabBar`'s `barId` (or the string passed directly to `TabManager`). Typos mean your tab silently won't appear.
 - **`AbstractScreenTab` constructor must match** — the `tabId` and `nameKey` you pass there need to be the same ones you gave `TabRegistry.registerTab()`.
 - **`initGui()` gets called by `TabManager`** — on init and on resize. Always call `super.initGui()` and set `setVisible(false)` at the end.
 
