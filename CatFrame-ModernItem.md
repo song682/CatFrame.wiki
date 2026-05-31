@@ -1,3 +1,5 @@
+# ModernItem
+
 `ModernItem` is a drop-in upgrade to `net.minecraft.item.Item` that gives you two things vanilla items don't: unlimited texture layers and separate 2D/3D rendering control.
 
 ---
