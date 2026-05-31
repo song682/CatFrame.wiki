@@ -1,5 +1,3 @@
-# CatFrame JSON Model System
-
 CatFrame brings the 1.8+ resource pack model format to Minecraft 1.7.10 — full inheritance chains, blockstate variants, display transforms, tiled textures, and all. If you're writing a mod that needs custom block or item models, this is the system you'll use.
 
 ---
