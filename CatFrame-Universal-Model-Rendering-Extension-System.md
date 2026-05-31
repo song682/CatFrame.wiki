@@ -8,14 +8,16 @@
 ```mermaid
 flowchart TD
     A[JSON Model] --> B[Parsing + Baking]
-    B --> C[BakedQuad<br/>contains tintIndex, face, icon, vertices]
-    C --> D[VanillaModelManager.render*<br/>per quad]
-    D --> E["ModelRenderRegistry.apply()"]
-    E --> F[IModelRenderExtension #1<br/>TintRenderExtension (built-in)]
-    E --> G[IModelRenderExtension #2<br/>Your extension ...]
-    E --> H[IModelRenderExtension #N]
-    F & G & H --> I[Modify ctx.color/<br/>brightnessOverride/<br/>shade/skip]
-    I --> J[Tessellator: setColor + addVertex]
+    B --> C[BakedQuad]
+    C --> D[VanillaModelManager.render* per quad]
+    D --> E[ModelRenderRegistry.apply]
+    E --> F1[TintRenderExtension built-in]
+    E --> F2[IModelRenderExtension #2]
+    E --> F3[IModelRenderExtension #N]
+    F1 --> G[Modify context: color, brightness, shade, skip]
+    F2 --> G
+    F3 --> G
+    G --> H[Tessellator setColor + addVertex]
 ```
 
 Three core classes (package `decok.dfcdvadstf.catframe.model.render`):
