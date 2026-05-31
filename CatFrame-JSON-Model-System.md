@@ -1,3 +1,5 @@
+# CatFrame JSON Model System
+
 CatFrame brings the 1.8+ resource pack model format to Minecraft 1.7.10 — full inheritance chains, blockstate variants, display transforms, tiled textures, and all. If you're writing a mod that needs custom block or item models, this is the system you'll use.
 
 ---
@@ -215,7 +217,48 @@ Break a block into multiple parts — conditions determine which parts render to
 
 ### 3.4 Metadata Mapping
 
-For vanilla blocks, variant keys can use numerical metadata directly:
+Vanilla 1.7.10 blocks use numeric metadata to distinguish variants, but we want property keys in blockstates (e.g. `axis=y,wood=oak`). CatFrame provides three ways to convert metadata to properties — in recommended order:
+
+#### Option 1: `IMetadataMapper` Code Registration (Recommended)
+
+The most flexible approach — register a mapping via lambda in preInit:
+
+```java
+final String[] woods = {"oak", "spruce", "birch", "jungle"};
+final String[] axes  = {"y", "x", "z"};
+VanillaModelManager.registerMetadataMapping(Blocks.log, meta -> {
+    Map<String, String> props = new HashMap<>();
+    props.put("wood", woods[meta & 3]);
+    props.put("axis", axes[(meta >> 2) % 3]);
+    return props;
+});
+```
+
+During baking the system iterates metadata 0~15, computes properties via the mapper, and matches them against variant keys in the blockstate JSON.
+
+#### Option 2: `metadata_map.json` Data-Driven
+
+Placed at `assets/{namespace}/metadata_map.json`. Pure data mapping — no code needed:
+
+```json
+{
+  "glass_pane": {
+    "0":  {"north": "false", "east": "false", "south": "false", "west": "false"},
+    "1":  {"north": "true",  "east": "false", "south": "false", "west": "false"},
+    "15": {"north": "true",  "east": "true",  "south": "true",  "west": "true"}
+  },
+  "stained_glass_pane": {
+    "0":  {"color": "white",  "north": "false", "east": "false", "south": "false", "west": "false"},
+    "15": {"color": "black",  "north": "false", "east": "false", "south": "false", "west": "false"}
+  }
+}
+```
+
+Top-level keys are block registry names. Each block maps `"metadataValue": {propertyMap}`. The system auto-loads and registers mappers during `bakeAllModels()`.
+
+#### Option 3: Numeric Keys in Blockstate (Compatibility)
+
+The original approach — use raw metadata numbers as variant keys. **Compatibility-only; triggers deprecation log warnings:**
 
 ```json
 {
@@ -227,6 +270,8 @@ For vanilla blocks, variant keys can use numerical metadata directly:
   }
 }
 ```
+
+Prefer the first two options — property keys are far more readable and align with the 1.16.5 format.
 
 ---
 
@@ -435,6 +480,7 @@ flowchart TB
     ROOT --> BS["blockstates/"]
     ROOT --> M["models/"]
     ROOT --> MM["model_mappings.json<br/>Quick mapping"]
+    ROOT --> MD["metadata_map.json<br/>Metadata→property mapping"]
 
     BS --> BS1["stone.json"]
     BS --> BS2["cake.json"]
@@ -468,6 +514,7 @@ flowchart TD
     subgraph PREINIT["preInit"]
         INIT["VanillaModelManager.init()
         Load model_mappings.json for all namespaces
+        Load metadata_map.json for all namespaces
         Load all blockstates/*.json
         Load IBlockStateProvider-registered blocks
         Recursively resolve parent chain
@@ -518,6 +565,7 @@ flowchart TD
 | `BlockJsonModelBake` | Bake `ModelJson` elements into `BakedQuad` |
 | `JsonBlock` | Legacy custom model registration (`IBlockJsonModel` path) |
 | `IBlockStateProvider` | Block interface — dynamic property mapping + blockstate rendering |
+| `IMetadataMapper` | Functional interface — metadata int → property Map |
 | `IBlockJsonModel` | Block interface — legacy `RenderingRegistry` path |
 | `MixinRenderBlocks` | Intercept vanilla block rendering |
 | `MixinRenderItem` | Intercept vanilla item rendering |
