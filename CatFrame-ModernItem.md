@@ -1,42 +1,52 @@
-# ModernItem
+`ModernItem` is an enhanced subclass of `net.minecraft.item.Item` that provides two core capabilities: **unlimited texture layers** and **dual model rendering (2D inventory + 3D in-hand)**.
 
-`ModernItem` is a drop-in upgrade to `net.minecraft.item.Item` that gives you two things vanilla items don't: unlimited texture layers and separate 2D/3D rendering control.
+**Package**: `decok.dfcdvadstf.catframe.ModernItem`
 
 ---
 
 ## Table of Contents
 
-- [1. Multi-layer Texture Rendering](#1-multi-layer-texture-rendering)
-  - [1.1 Basic Usage](#11-basic-usage)
-  - [1.2 Dynamic Layer Count](#12-dynamic-layer-count)
-  - [1.3 Per-layer Tinting](#13-per-layer-tinting)
-  - [1.4 Render Pipeline](#14-render-pipeline)
-- [2. Asymmetric Rendering (2D GUI / 3D Hand)](#2-asymmetric-rendering-2d-gui--3d-hand)
-  - [2.1 How It Works](#21-how-it-works)
-  - [2.2 Controlling It](#22-controlling-it)
-- [3. Model System Compatibility](#3-model-system-compatibility)
-  - [3.1 Workflow](#31-workflow)
-  - [3.2 JSON Model Registration](#32-json-model-registration)
-- [4. API Reference](#4-api-reference)
-- [5. Complete Example](#5-complete-example)
+- [ModernItem](#modernitem)
+  - [Table of Contents](#table-of-contents)
+  - [1. Multi-Layer Texture Rendering](#1-multi-layer-texture-rendering)
+    - [Basic Usage](#basic-usage)
+    - [Dynamic Layer Count](#dynamic-layer-count)
+    - [Per-Layer Coloring](#per-layer-coloring)
+    - [Render Pipeline](#render-pipeline)
+  - [2. Dual Model Rendering (2D + 3D)](#2-dual-model-rendering-2d--3d)
+    - [Usage](#usage)
+    - [Registration](#registration)
+    - [DualRenderItemModel Internals](#dualrenderitemmodel-internals)
+  - [3. IItemJsonModel Auto-Discovery](#3-iitemjsonmodel-auto-discovery)
+    - [Three-Layer Discovery Priority](#three-layer-discovery-priority)
+    - [Render Takeover Control](#render-takeover-control)
+  - [4. Inconsistent Rendering — ItemModel.handles()](#4-inconsistent-rendering--itemmodelhandles)
+    - [Mixin Call Chain](#mixin-call-chain)
+  - [5. API Reference](#5-api-reference)
+    - [Constructors](#constructors)
+    - [Layer Configuration](#layer-configuration)
+    - [Dual Model API](#dual-model-api)
+    - [Vanilla Overrides](#vanilla-overrides)
+    - [Fields](#fields)
+  - [6. Complete Example](#6-complete-example)
 
 ---
 
-## 1. Multi-layer Texture Rendering
+## 1. Multi-Layer Texture Rendering
 
-Vanilla `Item` is limited to 1-2 render passes (`requiresMultipleRenderPasses()` / `getRenderPasses()`). `ItemModern` unlocks unlimited layers (≥1), rendering an independent full-bright flat quad per layer.
+Vanilla `Item` supports at most 1-2 render passes. `ModernItem` unlocks N layers (≥1), each rendering an independent full-bright flat quad.
 
-### 1.1 Basic Usage
+### Basic Usage
 
 ```java
 public class ItemLayeredSword extends ModernItem {
     public ItemLayeredSword() {
-        super();                                 // default 1 layer
+        super();                                 // Default 1 layer
         setLayerTextureNames(
-            "mymod:items/sword_blade",           // layer 0 — blade
-            "mymod:items/sword_guard",           // layer 1 — guard
-            "mymod:items/sword_handle",          // layer 2 — handle
-            "mymod:items/sword_gem"              // layer 3 — gem
+            "mymod:items/sword_blade",           // Layer 0 — blade
+            "mymod:items/sword_guard",           // Layer 1 — guard
+            "mymod:items/sword_handle",          // Layer 2 — handle
+            "mymod:items/sword_gem"              // Layer 3 — gem
         );
         setUnlocalizedName("layeredSword");
         setCreativeTab(CreativeTabs.tabCombat);
@@ -44,243 +54,261 @@ public class ItemLayeredSword extends ModernItem {
 }
 ```
 
-### 1.2 Dynamic Layer Count
+### Dynamic Layer Count
 
-Need a variable layer count? Set it in the constructor via `setLayerCount(int)`:
+Set via `setLayerCount(int)` in the constructor:
 
 ```java
-public class ItemDynamic extends ItemModern {
+public class ItemDynamic extends ModernItem {
     public ItemDynamic(int extraLayers) {
-        super(1 + extraLayers);                  // specify layers in constructor
-        // set layerIconNames[i] = "..." individually later
+        super(1 + extraLayers);                  // Specify layer count in constructor
+        // Then set layerIconNames[i] individually
     }
 }
 ```
 
-### 1.3 Per-layer Tinting
+### Per-Layer Coloring
 
-Override `getColorFromItemStack(ItemStack, int pass)` to tint each layer independently — great for dyeable items:
+Override `getColorFromItemStack(ItemStack, int pass)` for independent per-layer colors:
 
 ```java
 @Override
 @SideOnly(Side.CLIENT)
 public int getColorFromItemStack(ItemStack stack, int pass) {
     switch (pass) {
-        case 0: return 0xFF4444;  // red — first layer
-        case 1: return 0x44FF44;  // green — second layer
-        case 2: return 0x4444FF;  // blue — third layer
-        default: return 0xFFFFFF; // white
+        case 0: return 0xFF4444;  // Red
+        case 1: return 0x44FF44;  // Green
+        case 2: return 0x4444FF;  // Blue
+        default: return 0xFFFFFF;
     }
 }
 ```
 
-### 1.4 Render Pipeline
-
-Here's how vanilla's `RenderItem.renderItemIntoGUI()` works when `ModernItem` is involved:
-
-1. Checks `requiresMultipleRenderPasses()` → `true`
-2. Loops `0 .. getRenderPasses(meta) - 1`
-3. Each iteration grabs the layer's `IIcon` via `getIcon(stack, pass)`
-4. Gets the colour via `getColorFromItemStack(stack, pass)`
-5. Draws a full-bright flat quad
+### Render Pipeline
 
 ```
- ┌──────────────────────────────────────────────┐
- │  RenderItem.renderItemIntoGUI()              │
- │                                              │
- │  for pass in 0..layerCount-1:                │
- │    icon = item.getIcon(stack, pass)          │
- │    color = item.getColorFromItemStack(...)   │
- │    drawFlatQuad(icon, color)                 │
- └──────────────────────────────────────────────┘
+RenderItem.renderItemIntoGUI()
+  → requiresMultipleRenderPasses() = true
+  → for pass in 0..layerCount-1:
+      icon = item.getIcon(stack, pass)
+      color = item.getColorFromItemStack(stack, pass)
+      drawFlatQuad(icon, color)
 ```
 
 ---
 
-## 2. Asymmetric Rendering (2D GUI / 3D Hand)
+## 2. Dual Model Rendering (2D + 3D)
 
-### 2.1 How It Works
+Call `setModels(inventoryModel, handModel)` to specify separate 2D (inventory) and 3D (in-hand) model paths. The built-in `DualRenderItemModel` automatically dispatches:
 
-This behaviour is **already baked into Vanilla Minecraft 1.7.10** — `ModernItem` just exposes it cleanly:
+| Render Context | Behavior |
+|-----------|------|
+| GUI / Dropped | 2D inventory model (builtin/generated, with side thickness) |
+| First-person / Third-person in-hand | 3D handheld model |
 
-| Rendering Context | Behaviour | Control |
-|------------------|-----------|---------|
-| Inventory / GUI | **Always 2D flat** | Unaffected by `isFull3D()` |
-| Held (first/third person) | `isFull3D() == true` → 3D render | `setFull3D()` / `setRender3DInHand()` |
-
-`ModernItem` calls `setFull3D()` by default, so handheld 3D is enabled out of the box.
-
-### 2.2 Controlling It
+### Usage
 
 ```java
-// Enable handheld 3D (default)
-item.setRender3DInHand(true);
-
-// Disable handheld 3D → held item stays 2D flat (like paper, map, etc.)
-item.setRender3DInHand(false);
-
-// Query current state
-boolean is3D = item.shouldRender3DInHand();
-```
-
-> **Note**: Vanilla has no "unset `setFull3D`" API. `setRender3DInHand(false)` only sets an internal flag. Check `shouldRender3DInHand()` in your Mixin if you want full control via this flag.
-
----
-
-## 3. Model System Compatibility
-
-`ModernItem` is a plain subclass of `Item`, so it works with CatFrame's JSON Model system (`VanillaModelManager` + Mixin) — no special wiring needed.
-
-### 3.1 Workflow
-
-```mermaid
-graph TB
-    IM["ModernItem<br/>(extends Item)"]
-    IM --> P1["Icon Path<br/>(vanilla)"]
-    IM --> P2["JSON Model<br/>(model system)"]
-    IM --> P3["Both"]
-
-    P1 --> R1["Vanilla<br/>multi-pass<br/>rendering"]
-    P2 --> R2["MixinRenderItem<br/>+ MixinItemRenderer<br/>+ VanillaModelManager"]
-    P3 --> R3["Icon used as fallback<br/>Model has priority"]
-```
-
-- **GUI rendering**: `MixinRenderItem` intercepts `RenderItem.renderItemIntoGUI()`, calls `VanillaModelManager.renderItem()`
-- **Handheld 3D rendering**: `MixinItemRenderer` intercepts `ItemRenderer.renderItem()`, calls `VanillaModelManager.renderItemInHand()`
-- Both check `VanillaModelManager.hasItemModel(Item)` to decide JSON model or vanilla path
-
-### 3.2 JSON Model Registration
-
-Register in `assets/<namespace>/model_mappings.json`:
-
-```json
-{
-  "items": {
-    "layeredSword": "mymod:item/layered_sword"
-  }
+public class BlueyPlushyItem extends ModernItem {
+    public BlueyPlushyItem() {
+        super();
+        setModels(
+            "item/bluey_inventory",  // 2D model path (GUI / dropped)
+            "item/bluey"             // 3D model path (in-hand)
+        );
+        setUnlocalizedName("bluey_plushy");
+    }
 }
 ```
 
-Corresponding model file `assets/mymod/models/item/layered_sword.json`:
+### Registration
 
-```json
-{
-  "parent": "item/generated",
-  "textures": {
-    "layer0": "mymod:items/sword_blade",
-    "layer1": "mymod:items/sword_guard",
-    "layer2": "mymod:items/sword_handle",
-    "layer3": "mymod:items/sword_gem"
-  }
+During `preInit`, after registering the item, `VanillaModelManager.DataLoading.init()` automatically:
+1. Collects texture paths for both models
+2. Bakes the models
+3. Registers the Forge IItemRenderer
+
+```java
+// preInit
+BlueyPlushyItem bluey = new BlueyPlushyItem();
+GameRegistry.registerItem(bluey, "bluey_plushy");
+```
+
+### DualRenderItemModel Internals
+
+`setModels()` creates a `ModernItem.DualRenderItemModel` that implements the `ItemModel` interface:
+
+```java
+// handles() returns true — take over all render phases
+public boolean handles(RenderPhase phase) { return true; }
+
+// render() dispatches based on phase
+public void render(ItemStack stack, RenderPhase phase) {
+    if (phase == ITEM_HAND_FIRST_PERSON || phase == ITEM_HAND_THIRD_PERSON) {
+        render3D(stack, phase);   // Uses handModelPath
+    } else if (phase == ITEM_GUI || phase == DROPPED_ITEM_GROUND) {
+        render2D(stack, phase);   // Uses inventoryModelPath
+    }
 }
 ```
 
 ---
 
-## 4. API Reference
+## 3. IItemJsonModel Auto-Discovery
+
+`ModernItem` implements the `IItemJsonModel` interface. During `DataLoading.init()`, CatFrame automatically handles texture collection and model registration — no need to manually edit `model_mappings.json`.
+
+### Three-Layer Discovery Priority
+
+1. `model_mappings.json` explicit entries (highest priority)
+2. Item implements `IItemJsonModel` (`getModelPath()` returns the path)
+3. Convention path `assets/{namespace}/models/item/{name}.json` lazy discovery
+
+### Render Takeover Control
+
+| Method | Purpose |
+|------|------|
+| `shouldHandle()` | Global switch — when `false`, CatFrame won't register this item at all |
+| `handles(RenderPhase)` | Per-phase fine control — when `false`, falls back to vanilla rendering |
+
+Default behavior: takes over all phases except `ITEM_HAND_FIRST_PERSON` (to avoid breaking bow, spawn egg, etc. vanilla first-person rendering).
+
+---
+
+## 4. Inconsistent Rendering — ItemModel.handles()
+
+If you need finer control (e.g., GUI uses vanilla 2D, in-hand uses custom 3D), implement the `ItemModel` interface directly:
+
+```java
+public class MyItemModel implements ItemModel {
+    @Override
+    public boolean handles(RenderPhase phase) {
+        // GUI: don't take over → vanilla 2D icon
+        // In-hand: take over → custom 3D model
+        return phase != RenderPhase.ITEM_GUI;
+    }
+
+    @Override
+    public void render(ItemStack stack, RenderPhase phase) {
+        UniformRenderPipeline.renderItemQuads(part, stack, phase, display);
+    }
+}
+```
+
+### Mixin Call Chain
+
+```
+RenderJsonItemModel (IItemRenderer)
+  ├─ GUI: RenderItem.renderItemIntoGUI()
+  │   └─ ItemModel.handles(ITEM_GUI)?
+  │       ├─ false → vanilla 2D icon
+  │       └─ true  → ItemModel.render()
+  │
+  └─ In-hand: ItemRenderer.renderItem()
+      └─ ItemModel.handles(ITEM_HAND_FIRST/THIRD_PERSON)?
+          ├─ false → vanilla in-hand rendering
+          └─ true  → ItemModel.render()
+```
+
+---
+
+## 5. API Reference
 
 ### Constructors
 
 | Method | Description |
-|--------|-------------|
-| `ItemModern()` | Default 1 layer |
-| `ItemModern(int layers)` | Specify layer count (clamped to ≥1) |
+|------|------|
+| `ModernItem()` | Default 1 layer |
+| `ModernItem(int layers)` | Specify layer count (≥1, auto-clamped) |
 
 ### Layer Configuration
 
 | Method | Returns | Description |
-|--------|---------|-------------|
+|------|--------|------|
 | `getLayerCount()` | `int` | Current layer count |
-| `setLayerCount(int layers)` | `void` | Dynamically set layer count (call before `registerIcons`) |
-| `setLayerTextureNames(String...)` | `ItemModern` | Set texture names per layer, updates layer count. First name also calls `setTextureName()` |
-| `getLayerIcon(int layer)` | `IIcon` | Get the icon for a specific layer (client-side only) |
+| `setLayerCount(int)` | `void` | Dynamically set layer count (must be called before `registerIcons`) |
+| `setLayerTextureNames(String...)` | `ModernItem` | Set texture names per layer; first name also calls `setTextureName()` |
+| `getLayerIcon(int)` | `IIcon` | Get icon for a specific layer (client-only) |
 
-### 3D Handheld
+### Dual Model API
 
 | Method | Returns | Description |
-|--------|---------|-------------|
-| `setRender3DInHand(boolean)` | `ItemModern` | Enable/disable handheld 3D (default `true`) |
-| `shouldRender3DInHand()` | `boolean` | Query handheld 3D state |
+|------|--------|------|
+| `setModels(String inventory, String hand)` | `ModernItem` | Set 2D/3D model paths |
+| `hasDualModels()` | `boolean` | Whether dual models are configured |
+| `getModelPath()` | `String` | IItemJsonModel: returns inventory model path |
+| `getHandModelPath()` | `String` | Returns hand model path |
+| `createItemModel()` | `ItemModel` | Creates DualRenderItemModel (when dual models) |
 
 ### Vanilla Overrides
 
 | Method | Description |
-|--------|-------------|
-| `requiresMultipleRenderPasses()` | Returns `true` when `layerCount > 1` |
-| `getRenderPasses(int)` | Returns `layerCount` |
-| `getIcon(ItemStack, int)` | Returns `layerIcons[pass]` |
-| `getIconFromDamageForRenderPass(int, int)` | Returns `layerIcons[pass]` |
-| `getColorFromItemStack(ItemStack, int)` | Per-layer colour (default `0xFFFFFF`) |
+|------|------|
+| `requiresMultipleRenderPasses()` | Returns true when layerCount > 1 |
+| `getRenderPasses(int)` | Returns layerCount |
+| `getIcon(ItemStack, int)` | Returns layerIcons[pass] |
+| `getIconFromDamageForRenderPass(int, int)` | Returns layerIcons[pass] |
+| `getColorFromItemStack(ItemStack, int)` | Per-layer color (default 0xFFFFFF) |
 | `registerIcons(IIconRegister)` | Register all layer textures |
-| `getSubItems(Item, CreativeTabs, List)` | Adds `damage=0` `ItemStack` by default |
+| `getSubItems(Item, CreativeTabs, List)` | Default adds damage=0 |
 
 ### Fields
 
 | Field | Type | Description |
-|-------|------|-------------|
-| `layerIcons` | `IIcon[]` | Registered icon array (client-side only) |
+|------|------|------|
+| `layerIcons` | `IIcon[]` | Registered icon array |
 | `layerIconNames` | `String[]` | Texture name array |
 | `layerCount` | `int` | Number of render passes |
-| `render3DInHand` | `boolean` | Handheld 3D flag |
+| `inventoryModelPath` | `String` | 2D inventory model path |
+| `handModelPath` | `String` | 3D handheld model path |
 
 ---
 
-## 5. Complete Example
+## 6. Complete Example
 
 ```java
 package com.example.mymod.item;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
-import decok.dfcdvadstf.catframe.model.ItemModern;
+import decok.dfcdvadstf.catframe.ModernItem;
 import net.minecraft.creativetab.CreativeTabs;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 
 import java.util.List;
 
-/**
- * Example: a 4-layer textured sword — 2D layered rendering in GUI,
- * 3D rendering when held in hand.
- */
-public class ItemExampleSword extends ItemModern {
+public class ItemExampleSword extends ModernItem {
 
     public ItemExampleSword() {
         super(4);  // 4 texture layers
         setLayerTextureNames(
-            "mymod:items/blade",    // layer 0 — blade
-            "mymod:items/guard",    // layer 1 — guard
-            "mymod:items/handle",   // layer 2 — handle
-            "mymod:items/gem"       // layer 3 — gem (dyeable)
+            "mymod:items/blade",    // Layer 0
+            "mymod:items/guard",    // Layer 1
+            "mymod:items/handle",   // Layer 2
+            "mymod:items/gem"       // Layer 3 (colorable)
         );
         setUnlocalizedName("exampleSword");
         setCreativeTab(CreativeTabs.tabCombat);
         setMaxStackSize(1);
-        setMaxDamage(250);                    // durability
-    }
+        setMaxDamage(250);
 
-    // --- Optional: tint the gem layer ---
+        // For dual models:
+        // setModels("item/example_sword_2d", "item/example_sword_3d");
+    }
 
     @Override
     @SideOnly(Side.CLIENT)
     public int getColorFromItemStack(ItemStack stack, int pass) {
-        if (pass == 3) {
-            return 0xFFD700;  // gold gem
-        }
-        return 0xFFFFFF;      // other layers: white (original tint)
+        if (pass == 3) return 0xFFD700;  // Gem layer: gold
+        return 0xFFFFFF;
     }
-
-    // --- Optional: sub-item support ---
 
     @Override
     @SideOnly(Side.CLIENT)
     public void getSubItems(Item item, CreativeTabs tab, List list) {
-        list.add(new ItemStack(item, 1, 0));   // brand new
-        list.add(new ItemStack(item, 1, 250)); // damaged
+        list.add(new ItemStack(item, 1, 0));
+        list.add(new ItemStack(item, 1, 250));
     }
 }
 ```
-
----
-
-That's it — `ModernItem` layers up your item rendering while keeping the JSON model system accessible. Whether you want a multi-textured 2D icon or a full 3D handheld model, you're covered.
