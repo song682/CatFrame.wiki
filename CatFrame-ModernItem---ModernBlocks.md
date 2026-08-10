@@ -1,5 +1,3 @@
-# ModernItem & ModernBlock — One-Click JSON Model Base Classes
-
 CatFrame ships two ready-made base classes that plug your content into the JSON model pipeline with almost no boilerplate:
 
 | Class | Extends | Implements | What you get |
