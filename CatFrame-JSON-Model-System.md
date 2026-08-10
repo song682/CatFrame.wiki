@@ -1,3 +1,5 @@
+# CatFrame Model Library — Developer Guide
+
 CatFrame brings the 26.1+ resource pack model format to Minecraft 1.7.10 — full inheritance chains, blockstate variants, display transforms, tiled textures, and an extension rendering pipeline. If you're writing a mod that needs custom block or item models, this document is your starting point.
 
 Three interfaces form the public surface of the model library:
@@ -45,12 +47,13 @@ Three interfaces form the public surface of the model library:
   - [5. Resource Pack Author Guide — Replacing Models with JSON Only](#5-resource-pack-author-guide--replacing-models-with-json-only)
     - [5.1 The Boundary: What a Resource Pack Can and Cannot Touch](#51-the-boundary-what-a-resource-pack-can-and-cannot-touch)
     - [5.2 Block Support in model\_mappings.json (for reference)](#52-block-support-in-model_mappingsjson-for-reference)
-    - [5.3 How to Replace a Block Model (practical recipes)](#53-how-to-replace-a-block-model-practical-recipes)
+    - [5.3 Item Support in model\_mappings.json (for reference)](#53-item-support-in-model_mappingsjson-for-reference)
+    - [5.4 How to Replace a Block Model (practical recipes)](#54-how-to-replace-a-block-model-practical-recipes)
       - [Recipe A — Overwrite the model file (recommended, cleanest)](#recipe-a--overwrite-the-model-file-recommended-cleanest)
       - [Recipe B — Add / overwrite a blockstate](#recipe-b--add--overwrite-a-blockstate)
       - [Recipe C — Replace item models](#recipe-c--replace-item-models)
-    - [5.4 Known Limits](#54-known-limits)
-    - [5.5 Verification Workflow](#55-verification-workflow)
+    - [5.5 Known Limits](#55-known-limits)
+    - [5.6 Verification Workflow](#56-verification-workflow)
   - [6. Pipeline at a Glance](#6-pipeline-at-a-glance)
   - [Summary](#summary)
 
@@ -609,7 +612,33 @@ skips any block already registered.
 > from the pack file are dropped (whole-file replacement). Keep the `state_mapping` flag
 > consistent with the entries you ship.
 
-### 5.3 How to Replace a Block Model (practical recipes)
+### 5.3 Item Support in model_mappings.json (for reference)
+
+`items` entries mirror the `blocks` dual semantics, selected by the same `state_mapping` flag:
+
+| Mode | Value | Registered as | Behavior |
+|------|-------|---------------|----------|
+| legacy (`state_mapping` absent / `false`) | model path, e.g. `"item/stick"` | `ItemStateModel` (single-model wrapper) | One model per item — no decision-tree logic; textures collected into the item atlas, model pre-baked by `AsyncBakePipeline` |
+| `state_mapping: true` | ItemState tree name (optional `ns:` prefix) | `ItemStateModel` wrapping the referenced tree | Full decision-tree behavior; tint bridges and `oversized_in_gui` flags follow the referenced state |
+
+- Keys are item registry IDs; the namespace defaults to the file's location (`assets/{ns}/`),
+  so bare names like `"stick"` are the norm.
+- **Priority**: an item already registered by `items/{name}.json` always wins — its mappings
+  entry is skipped. Effective order: `items/` tree > `model_mappings.items` >
+  `IItemStateProvider` > convention path `models/item/{name}.json`.
+- In legacy mode the value is a plain model path — `parent` / `display` / `gui_light` still
+  apply, but per-stack logic (damage, NBT, display context) requires an ItemState tree; use
+  `state_mapping: true` to route an old ID straight into one.
+- Pack overrides: whole-file replacement, same as blocks (see §5.1). Re-ship every `items`
+  entry you want to keep, with a `state_mapping` flag consistent with the entries you ship.
+
+> **Key points**: the `items` field is the item-side twin of `blocks` — legacy values are
+> plain model paths (single-model wrapper, no decision-tree logic), while `state_mapping: true`
+> values are ItemState tree names (full tree behavior, with tint bridges and
+> `oversized_in_gui` following the referenced state). Items already registered by `items/`
+> files always outrank mappings entries.
+
+### 5.4 How to Replace a Block Model (practical recipes)
 
 #### Recipe A — Overwrite the model file (recommended, cleanest)
 
@@ -656,7 +685,7 @@ assets/minecraft/
 >   `models/item/` convention path, or the whole `model_mappings.json` (whole-file
 >   replacement).
 
-### 5.4 Known Limits
+### 5.5 Known Limits
 
 1. **New textures are not in the atlas.** Texture collection runs at startup over classpath
    models; a pack model referencing a texture that was never registered falls back to
@@ -676,7 +705,7 @@ assets/minecraft/
 > as missingno. Other limits: mappings overrides are whole-file replacements, legacy single
 > models have no metadata variants, and blockstates always outrank mappings.
 
-### 5.5 Verification Workflow
+### 5.6 Verification Workflow
 
 1. Confirm the referenced textures are already in CatFrame's collected set — reuse existing
    textures when in doubt.
