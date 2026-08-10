@@ -1,1089 +1,811 @@
-These are the UI building blocks provided by [CatFrame](https://github.com/song682/CatFrame) — the library mod that CreateWorldUI (6.0.0+) depends on. If you're writing a custom tab or any screen that needs cycling buttons, panel rendering, or the tab system, this is your go-to reference.
+> This guide is aimed at **mod developers**: you want to build GUIs with CatFrame's UI library in your own mod — read this.
+> All classes live in the `decok.dfcdvadstf.catframe.ui` package (and its subpackages).
 
----
+## 0. What This Library Does
 
-## GuiCyclableButton\<T\>
+In one sentence: **it brings the modern (1.20+) UI programming model back to 1.7.10**. You write screens the same way you would in a modern Minecraft mod:
 
-**Package**: `decok.dfcdvadstf.catframe.ui.GuiCyclableButton`
+- Extend `ui.screens.Screen` (the modern-version counterpart of `GuiScreen`), then register widgets with `addRenderableWidget(...)` inside `init()`;
+- The component tree is built from `AbstractComponent` / `GuiEventListener`, with rendering funneled through `extractRenderState`;
+- It ships with a full set of facilities: layout system (Linear/Grid/Frame/HeaderFooter), tab system, toasts, overlays, and nine-patch texture stretching (`TextureStretching`).
 
-A generic cyclable button — similar to modern Minecraft's `CyclingButtonWidget<T>`. Click it or scroll your mouse wheel to cycle through a typed list of values. Left-click or scroll down goes forward; scroll up goes backward.
+Package map at a glance:
 
-### How it works
-
-You build one with a **Builder** — give it a value-to-text function, a list of values, and an update callback. The button handles all the cycling internally; you just react to value changes.
-
-Key pieces:
-- **`ValueToText<T>`** — converts your value to the display string. Gets called on every text refresh.
-- **`Values<T>`** — provides the list of values to cycle through (supports dynamic lists too).
-- **`UpdateCallback<T>`** — fires when the value changes: `(button, newValue) -> { ... }`
-- **`getValue()` / `setValue(T)`** — read or programmatically set the current value.
-
-### Example
-
-```java
-import decok.dfcdvadstf.catframe.ui.GuiCyclableButton;
-import net.minecraft.world.EnumDifficulty;
-import net.minecraft.client.resources.I18n;
-
-// A button that cycles through difficulties
-GuiCyclableButton<EnumDifficulty> diffButton = GuiCyclableButton.<EnumDifficulty>builder(
-        d -> I18n.format("options.difficulty") + ": " + I18n.format(d.getDifficultyResourceKey()))
-    .values(EnumDifficulty.values())
-    .initially(EnumDifficulty.NORMAL)
-    .build(200, width / 2 - 104, height / 2, 208, 20, (button, difficulty) -> {
-        // React to the new value — no manual index juggling needed
-        yourDifficultySetter(difficulty);
-    });
-addButton(diffButton);
-```
-
-Need a label prefix? Pass it as the `String label` argument in `build()` — the display becomes `"label: valueText"` automatically:
-
-```java
-// With a label — display shows "Difficulty: Easy" etc.
-.build(200, x, y, w, h, I18n.format("options.difficulty"), callback);
-
-// Without a label — your ValueToText controls the full string
-.build(200, x, y, w, h, callback);
-```
-
-Boolean on/off toggle? There's a shortcut:
-
-```java
-GuiCyclableButton<Boolean> cheatsBtn = GuiCyclableButton.onOffBuilder()
-    .initially(false)
-    .build(201, x, y, 208, 20, (button, value) -> setAllowCheats(value));
-```
-
-> **Tip**: Call `button.updateText()` in your `drawScreen()` if the display depends on external state. And use `setValue(T)` to sync the button when something else changes the underlying value.
-
----
-
-## ContentPanelRenderer
-
-**Package**: `decok.dfcdvadstf.catframe.ui.ContentPanelRenderer`
-
-A shared renderer for content panels — gives you the header separator, a tiled panel background, and the footer separator. Use the pieces you want individually, or let `drawContentPanel()` do the whole thing in one shot.
-
-### What you get
-
-| Method | What it draws |
+| Package | Contents |
 |---|---|
-| `drawContentPanel(x, top, width, bottom)` | The whole thing — header line, tiled background, footer line. |
-| `drawHeaderSeparator(x, y, width)` | Just the top separator line (2px tall, tiled). |
-| `drawFooterSeparator(x, y, width)` | Just the bottom separator line (2px tall, tiled). |
-| `drawSeparator(x, y, width, texture)` | A separator line with your own 32×2 texture. |
-| `drawPanelBackground(x, y, width, height)` | Just the panel background (tiles the 16×16 texture). |
-
-### Textures
-
-| Field | Path | Size |
-|---|---|---|
-| `HEADER_SEPARATOR` | `createworldui:textures/gui/header_separator.png` | 32×2 |
-| `FOOTER_SEPARATOR` | `createworldui:textures/gui/footer_separator.png` | 32×2 |
-| `PANEL_BACKGROUND` | `createworldui:textures/gui/panel_background.png` | 16×16 |
-
-You can override these in your resource pack — or pass a custom `ResourceLocation` to `drawSeparator()` if you want a different style.
-
-### Quick Example
-
-```java
-import decok.dfcdvadstf.catframe.ui.ContentPanelRenderer;
-
-// Draw a full content panel in one call
-ContentPanelRenderer.drawContentPanel(panelX, panelTop, panelWidth, panelBottom);
-
-// Or draw pieces separately
-ContentPanelRenderer.drawHeaderSeparator(panelX, panelTop, panelWidth);
-ContentPanelRenderer.drawPanelBackground(panelX, panelTop + 2, panelWidth, panelHeight - 4);
-ContentPanelRenderer.drawFooterSeparator(panelX, panelBottom - 2, panelWidth);
-```
-
-> **Note**: The separator height is always 2 GUI pixels (`SEPARATOR_HEIGHT = 2`). When using `drawContentPanel()`, the background is automatically placed between the two separators.
+| `ui.screens` | `Screen` base class (modern-version counterpart of GuiScreen) |
+| `ui.components` | Concrete widgets: `Button`, `CyclingButton`, `Checkbox`, `ToggleButton`, `ImageWidget`, `StringWidget`, `SimpleEditBox`, `WaitingPanel`, `TabButton`, etc. |
+| `ui.components.tab` | Tab system: `Tab`, `TabRegistry`, `TabManager`, `TabBar`, `AbstractScreenTab`, `GridLayoutTab`, `LoadingTab` |
+| `ui.components.toast` | Toast system: `ToastManager`, `SimpleToast`, `SystemToast`, `ItemToast`, `BaseToast` |
+| `ui.layouts` | Layouts: `LinearLayout`, `GridLayout`, `FrameLayout`, `HeaderFooterLayout`, `EqualSpacingLayout`, `SimpleLayout`, etc. |
+| `ui.overlay` | Overlays: `OverlayManager`, `Overlay`, `ScreenAnchor` |
+| `ui.util` | Utilities: `TextureStretching` (nine-patch/tiling), `TextureStretchingMetadata` (mcmeta-driven) |
+| `ui` root | `Text`/`Style` text components, `GuiGraphicsExtractor` (GUI item rendering), `GuiDrawing` (rect drawing), `LoadingDotsText`, `ContentPanelRenderer` (panel backgrounds), `ActionBar`/`Title` (HUD text facades) |
 
 ---
 
-## Tab System
+## 1. Quick Start: Your First Screen
 
-The tab system from CatFrame provides a clean way to build multi-tab screens. Each tab implements the `Tab` interface, and you can extend `AbstractScreenTab` for convenience.
-
-### Tab Interface
-
-**Package**: `decok.dfcdvadstf.catframe.ui.tab.Tab`
-
-The core contract for a tab:
+Three steps: **extend Screen → add widgets in init() → open it**.
 
 ```java
-public interface Tab {
-    void initGui(TabManager tabManager, int width, int height);
-    void drawScreen(int mouseX, int mouseY, float partialTicks);
-    void actionPerformed(GuiButton button);
-    void mouseClicked(int mouseX, int mouseY, int mouseButton);
-    void keyTyped(char typedChar, int keyCode);
-    int getTabId();
-    String getTabName();
-    void setVisible(boolean visible);
+public class MyScreen extends Screen {
 
-    /** Default: {@code catframe:textures/gui/tabs.png} */
-    default ResourceLocation getTabTexture();
+    public MyScreen() {
+        super(Text.literal("My Screen"));   // title is required
+    }
+
+    @Override
+    protected void init() {
+        // Build the widget tree here (called on every open / resize)
+        addRenderableWidget(Button.builder(Text.literal("Click me"),
+                btn -> System.out.println("Clicked!"))
+            .pos(100, 100)
+            .build());
+    }
+
+    @Override
+    public void tick() {
+        // Per-tick logic (optional)
+    }
+
+    @Override
+    public void removed() {
+        // Cleanup when the screen closes (optional)
+    }
 }
 ```
 
-### AbstractScreenTab
-
-**Package**: `decok.dfcdvadstf.catframe.ui.tab.AbstractScreenTab`
-
-A base implementation that handles the boring stuff — button visibility, localization, button management, and tab texture. Extend this for your custom tabs.
-
-Two constructors are available:
-
-| Constructor | When to use |
-|---|---|
-| `AbstractScreenTab(int tabId, String tabNameKey)` | Traditional I18n key (no colon) — automatically falls back to `I18n.format(tabNameKey)`. If the key contains a colon (`:`), it's treated as a CatFrame-style `domain:key` and auto-wrapped in `Text.translatable()`. |
-| `AbstractScreenTab(int tabId, Text tabTitle)` | Explicit `Text` title — gives you lazy translation via CatFrame's `LocalizationManager`. Use when you need namespace-based i18n. |
+Open the screen (from any client-side code):
 
 ```java
-import decok.dfcdvadstf.catframe.ui.Text;
-import decok.dfcdvadstf.catframe.ui.tab.AbstractScreenTab;
-import decok.dfcdvadstf.catframe.ui.tab.TabManager;
+Minecraft.getMinecraft().displayGuiScreen(new MyScreen());
+```
 
-public class MyCustomTab extends AbstractScreenTab {
+### 1.1 Three Registration Methods — Don't Mix Them Up
 
-    // Option A: String key — no colon → I18n.format("mymod.tab.custom")
-    public MyCustomTab() {
-        super(103, "mymod.tab.custom");
+| Method | Rendered | Events/Focus | Use for |
+|---|---|---|---|
+| `addRenderableWidget(w)` | ✅ | ✅ | Most widgets |
+| `addWidget(w)` | ❌ | ✅ | Widget renders itself elsewhere (e.g. managed by a layout) |
+| `addRenderableOnly(w)` | ✅ | ❌ | Pure decoration, no interaction |
+
+### 1.2 Lifecycle Mapping
+
+- `initGui()` is the vanilla hook (fires on first open **and** every resize); the base class already implements it: clear widgets → call `init()` → set initial focus. **Subclasses always override `init()`, never `initGui()`**.
+- `updateScreen()` → `tick()`; `onGuiClosed()` → `removed()`. Same semantics as the modern version.
+- The base class also provides `getMinecraft()` and `getFont()` convenience getters.
+
+---
+
+## 2. Text and Style: Text / Style
+
+All widget labels use `ui.Text` (counterpart of the modern `Component`); styled text uses `ui.Style`.
+
+```java
+// Literal
+Text.literal("Hello");
+Text.literal("Red text", Style.EMPTY.withColor(0xFF5555).withBold(true));
+
+// Translatable
+Text.translatable("my.mod.gui.title");
+Text.translatable("my.mod.gui.count", 42);          // with %s arguments
+
+// Raw JSON text component (interoperable with vanilla chat components)
+Text.fromJson("{\"text\":\"Hi\",\"color\":\"gold\"}");
+
+// Concatenation (siblings)
+Text.literal("A ").append(Text.translatable("key"));
+```
+
+Common `Style` chainable methods: `withColor(int)`, `withBold(boolean)`, `withItalic(boolean)`, `withClickEvent(...)`, etc. Get the final string with `text.getString()` (it concatenates all siblings).
+
+---
+
+## 3. Widget Catalog
+
+Every widget extends `AbstractComponent` (→ `GuiEventListener`) and inherits a common set of properties:
+
+```java
+comp.setX(x); comp.setY(y); comp.setSize(w, h);
+comp.setVisible(false);       // hide
+comp.setActive(false);        // disable interaction (no events)
+comp.setAlpha(0.5F);          // transparency
+comp.setTooltip(Tooltip.create("Hover tooltip"));   // built-in tooltip
+comp.setTooltipDelay(500);    // delay in ms, default 0
+```
+
+### 3.1 Button
+
+```java
+Button.builder(Text.literal("OK"), btn -> { /* click callback */ })
+    .pos(10, 20)          // optional, default (0,0)
+    .width(100)           // optional, default DEFAULT_WIDTH=150
+    .height(20)           // optional, default DEFAULT_HEIGHT=20
+    .useVanillaTexture()  // optional: use vanilla widgets.png texture
+    .build();
+```
+
+- Width constants: `Button.SMALL_WIDTH` (120) / `DEFAULT_WIDTH` (150) / `BIG_WIDTH` (200).
+- Default texture is CatFrame's tri-state stretched texture (normal/hover/pressed, auto nine-patch); `useVanillaTexture()` falls back to the vanilla look.
+- Text color constants: `TEXT_COLOR_ENABLED` (0xE0E0E0), `TEXT_COLOR_DISABLED` (0xA0A0A0), `TEXT_COLOR_HOVER` (0xFFFFA0). Pressing plays the vanilla `gui.button.press` sound.
+
+### 3.2 CyclingButton — Cycle Selection
+
+```java
+CyclingButton<Boolean> onOff = CyclingButton.onOffBuilder()
+    .initially(true)
+    .build(10, 20, 80, 20, (btn, value) -> {
+        // value-change callback
+    });
+
+CyclingButton<String> mode = CyclingButton.builder(value -> Text.literal("Mode: " + value))
+    .values("Easy", "Normal", "Hard")
+    .initially("Normal")
+    .label(Text.literal("Difficulty"))          // optional: fixed text left of the button
+    .build(10, 50, 120, 20, (btn, value) -> { });
+```
+
+- Interaction: **click** advances to the next value; **mouse wheel** up = previous, down = next (matching the modern version).
+- Feed values via `values(T...)` / `values(Collection<T>)` / `values(Values<T>)`; `Values<T>` is a dynamic value-source interface (`getCurrent()`/`getDefaults()`) for value lists that change at runtime.
+- Read the current value: `btn.getValue()` / `btn.setValue(v)` / `btn.getDisplayText()`.
+
+### 3.3 Checkbox
+
+```java
+Checkbox.builder(Text.literal("Accept terms"))
+    .pos(10, 80)
+    .maxWidth(200)                 // optional, text wrap limit
+    .selected(true)                // initially checked
+    .onValueChange(cb -> { })      // change callback
+    .tooltip(Tooltip.create("Required to continue"))
+    .build();
+```
+
+Internally a 16×16 four-state texture (normal/hover/checked/checked-hover), with the label laid out to the right automatically. At runtime: `isSelected()` / `setSelected(boolean)`.
+
+### 3.4 ToggleButton — Switch
+
+```java
+new ToggleButton(10, 110, 32, 16, Text.literal("Auto"), true,
+        (btn, selected) -> { /* selected is the new state */ });
+```
+
+A 32×16 toggle switch (16×8 source texture scaled 2×), label drawn to the right. Texture: `toggle_swticher` (note: that is CatFrame's actual spelling).
+
+### 3.5 ImageWidget — Image
+
+```java
+// Variant A: texture — scales by integer multiples only (1x/2x/3x...);
+// violating this throws IllegalArgumentException
+addRenderableWidget(ImageWidget.texture(32, 32,
+        new ResourceLocation("my_mod", "textures/gui/icon.png"), 16, 16));
+
+// Variant B: sprite — stretches freely to the target size
+addRenderableWidget(ImageWidget.sprite(40, 25, mySprite));
+```
+
+- `ImageWidget.texture(w, h, tex, texW, texH)`: `texW/texH` is the logical source size inside the texture; target w/h must be an integer multiple of it, otherwise it throws (to prevent blur).
+- `ImageWidget.sprite(w, h, sprite)`: pass a `TextureAtlasSprite`, stretch it to any size.
+- `updateResource(...)` swaps the texture at runtime. Note `isActive()` is always `false` (pure display widget).
+
+### 3.6 StringWidget — Single Line of Text
+
+```java
+StringWidget label = new StringWidget(Text.literal("HP: 100"), 0xFFFFFF);
+label.setColor(0xFF5555);   // change color
+label.setShadow(false);     // disable shadow
+label.setText(Text.translatable("my.key"));
+```
+
+Renders one line of text, receives no events. For multi-line, place several or embed `\n` in the Text.
+
+### 3.7 SimpleEditBox — Text Input
+
+```java
+SimpleEditBox box = new SimpleEditBox(10, 140, 150, 20);
+box.setHint("Enter a name");        // grey hint when empty
+box.setMaxLength(32);               // max character count
+box.setText("default");             // read back with getText()
+```
+
+- `SimpleEditBox` uses the vanilla texture by default (`setUseVanillaTexture(true)` is already called in its constructor).
+- The underlying `AbstractEditBox` also supports `setForceVerticalCursor(boolean)` (cursor rendering style) and `setMessage(Text)`.
+
+### 3.8 WaitingPanel — Blocking Wait Panel
+
+```java
+WaitingPanel panel = new WaitingPanel(Text.literal("Loading..."));
+// or new WaitingPanel("string form works too")
+addRenderableWidget(panel);
+```
+
+A full-screen semi-transparent overlay + centered panel + three-dot animation (`LoadingDotsText`). It **swallows all mouse clicks, keyboard input and scrolling** (`isMouseOver` is always `true`) — effectively a modal blocker. Great for world switching or resource loading. Once your `tick()` condition is met, `setVisible(false)` or remove it from the Screen.
+
+### 3.9 Tooltip
+
+```java
+Tooltip tip = Tooltip.create("A tooltip string");
+// Styled variant:
+Tooltip.create("Tooltip", Optional.of(myTooltipComponent), new ResourceLocation("my_mod", "textures/gui/tooltip.png"));
+```
+
+- Usually you don't construct these yourself — just attach one via `comp.setTooltip(tip)` to any `AbstractComponent` (rendering and delay are handled internally).
+- `getLines(mc)` caches per-language line breaking (`MAX_WIDTH=170`).
+
+### 3.10 Custom Widgets
+
+Extend `AbstractComponent` and override `renderWidget` (the new rendering hook):
+
+```java
+public class MyWidget extends AbstractComponent {
+    public MyWidget(int x, int y, int w, int h) {
+        this.x = x; this.y = y; this.width = w; this.height = h;
     }
 
-    // Option B: String key with colon → auto Text.translatable("mymod:tab.custom")
-    // public MyCustomTab() {
-    //     super(104, "mymod:tab.custom");
-    // }
+    @Override
+    protected void renderWidget(GuiGraphicsExtractor gui, int mouseX, int mouseY, float partialTicks) {
+        GuiDrawing.drawRect(x, y, x + width, y + height, 0xFF00FF00);
+    }
+}
+```
 
-    // Option C: Explicit Text title
-    // public MyCustomTab() {
-    //     super(105, Text.translatable("mymod", "tab.custom"));
-    // }
+- `renderWidget` is the recommended entry point; the legacy `render(...)` hook is deprecated, and the base class bridges to it by default — **write `renderWidget` in new code**.
+- State fields are all there: `visible`/`active`/`alpha`/`isHovered`/`focused`; the base `extractRenderState` template method already handles "skip when invisible + update hover state", so you only draw.
+- For a widget that greys out with an inactive message when disabled, extend the inner class `AbstractComponent.WithInactiveMessage` (provides `defaultInactiveMessage`).
+
+---
+
+## 4. Layout System
+
+Layouts live in the `ui.layouts` package. **A layout is not a widget — it receives no events.** You `add` widgets to a layout, the layout computes positions, and finally you register the layout itself as a child of the Screen (layouts implement `ILayout`, and the layout renders its children internally).
+
+### 4.1 Common Capabilities (AbstractLayout)
+
+```java
+layout.setPadding(6);        // padding, default 4
+layout.setSpacing(4);        // child spacing, default 2
+layout.add(child);                       // default settings
+layout.add(child, LayoutSettings.defaults().padding(5).align(0.5F, 0.5F));
+layout.add(child, s -> s.paddingHorizontal(8).alignHorizontallyCenter());  // lambda form
+layout.getChildren();        // read-only list
+layout.clear();              // clear all
+```
+
+`LayoutSettings` (one per child) supports:
+- `padding(...)`: `padding(5)` / `padding(h, v)` / `padding(l, t, r, b)` / `paddingLeft()` etc.
+- `align(x, y)`: floats from 0.0 to 1.0; plus semantic shortcuts like `alignHorizontallyCenter()`, `alignVerticallyMiddle()`
+- `copy()` for an independent copy
+
+### 4.2 LinearLayout — Linear Arrangement
+
+```java
+LinearLayout list = new LinearLayout();                       // vertical by default
+LinearLayout row = new LinearLayout(LinearLayout.Axis.HORIZONTAL);
+LinearLayout col = new LinearLayout(LinearLayout.Axis.VERTICAL, LinearLayout.Alignment.CENTER);
+
+row.addChild(btn1);
+row.addChild(btn2, s -> s.alignVerticallyMiddle());
+row.addChild(new SpacerElement.width(20));   // spacer to push things apart
+```
+
+- `Axis`: `HORIZONTAL` / `VERTICAL`; `Alignment`: `START` / `CENTER` / `END` / `FILL` (on the axis perpendicular to the layout direction).
+- Two convenience subclasses: `HorizontalLayout` (horizontal + vertical centering by default) and `VerticalLayout` (vertical + horizontal centering by default).
+- There is also `EqualSpacingLayout`: instead of a fixed gap, it **distributes children evenly across** the available width/height (`new EqualSpacingLayout()` horizontal, `new EqualSpacingLayout(Axis.VERTICAL)` vertical).
+
+### 4.3 GridLayout — Grid
+
+```java
+GridLayout grid = new GridLayout();
+grid.addChild(btn1, 0, 0);                 // place at (row 0, column 0)
+grid.addChild(btn2, 0, 1);
+grid.addChild(bigBtn, 1, 0, 2, 2);         // span 2 rows and 2 columns
+grid.addChild(btn3);                       // no coords → fill sequentially
+
+grid.setRowSpacing(4);  grid.setColumnSpacing(4);
+grid.setSpacing(4);                        // set both at once
+
+// Row-wise fill mode
+GridLayout.RowHelper helper = grid.createRowHelper(3);  // 3 per row
+helper.addChild(a); helper.addChild(b); helper.addChild(c);  // auto wraps
+```
+
+Full `addChild` signature: `addChild(child, row, column)` or `addChild(child, row, column, rows, columns)`, with an optional trailing `LayoutSettings`/lambda.
+
+### 4.4 FrameLayout — Stacked Alignment
+
+```java
+FrameLayout frame = new FrameLayout(200, 100);   // minimum size
+frame.addChild(background);                      // centered by default (0.5, 0.5)
+frame.addChild(icon, s -> s.align(0.0F, 0.0F));  // top-left
+frame.addChild(title, s -> s.alignHorizontallyCenter().alignVerticallyTop());
+```
+
+- All children stack in the same area, each positioned by its own `align`.
+- Two very handy static methods (no layout instance needed):
+  ```java
+  FrameLayout.centerInRectangle(widget, x, y, w, h);                       // center
+  FrameLayout.alignInRectangle(widget, x, y, w, h, 0.5F, 0.16666667F);     // custom ratio
+  ```
+
+### 4.5 HeaderFooterLayout — Header / Content / Footer
+
+```java
+HeaderFooterLayout hfl = new HeaderFooterLayout();          // default header height 30
+HeaderFooterLayout hfl2 = new HeaderFooterLayout(40, 20);   // header 40 / footer 20
+HeaderFooterLayout hfl3 = new HeaderFooterLayout(false);    // don't draw the panel background
+
+hfl.setHeader(headerWidget);      // returns the child, chainable
+hfl.setContent(contentWidget);
+hfl.setFooter(footerWidget);
+hfl.addToHeader(...); hfl.addToContents(...); hfl.addToFooter(...);
+```
+
+**Note**: `draw()` is currently a no-op (pure layout container) — backgrounds/separators are up to you, using `ContentPanelRenderer` or `GuiDrawing` (see section 8).
+
+### 4.6 SimpleLayout — Manual Positioning Container
+
+```java
+SimpleLayout sl = new SimpleLayout(8);   // computes bounding box + padding only, no rearrangement
+sl.add(widget1);  // you set widget1's position yourself
+```
+
+For "I position every child myself" scenarios. Also, `SpacerElement` (`new SpacerElement(w, h)` / `SpacerElement.width(w)` / `SpacerElement.height(h)`) is a pure placeholder for reserving gaps inside layouts.
+
+---
+
+## 5. Tab System
+
+CatFrame's tab system mirrors the modern `TabNavigationBar` flow: **register (TabRegistry) → assemble (TabManager) → render the nav bar (TabBar)**. Tabs manage their own content; TabManager adds/removes widgets on switch.
+
+### 5.1 Step 1: Register Your Tabs
+
+```java
+// At some client-init stage (e.g. in FMLInitializationEvent):
+TabRegistry.registerTab("my_mod_bars",          // barId: unique id of the tab bar
+    () -> new MySettingsTab(),                  // Tab factory (Supplier)
+    103,                                        // tabId: unique within the bar
+    "my_mod.tab.settings");                     // title: lang key or Text
+```
+
+Overloads include `registerTab(barId, factory, tabId, Text)` and an `int priority` variant (sort weight, smaller = earlier), 4 in total.
+
+**Rules**:
+- Duplicate `tabId` within the same `barId` throws `IllegalArgumentException`.
+- **The registration window is finite**: the first `TabManager` constructed for a bar "freezes" it; registering into a frozen bar throws `IllegalStateException`. So put registration code before any TabManager is created.
+- `tabId` is conventionally expected to start at 103 (0–102 is reserved by vanilla/usage).
+
+### 5.2 Step 2: Write a Tab Class
+
+The easiest path is extending `AbstractScreenTab`:
+
+```java
+public class MySettingsTab extends AbstractScreenTab {
+
+    public MySettingsTab() {
+        super(103, "my_mod.tab.settings");   // (tabId, lang key) or (tabId, Text)
+    }
 
     @Override
     public void initGui(TabManager tabManager, int width, int height) {
-        super.initGui(tabManager, width, height);
-        // Add your buttons and fields here
-    }
-    // ... rest of the tab methods
-}
-```
-
-Whichever way you go, the tab title shows up correctly in `TabButton`. The framework handles the translation routing for you.
-
-> **Tip**: Call `setTabTexture(ResourceLocation)` from the constructor or `initGui()` if you prefer a setter over overriding `getTabTexture()`. The default texture is `catframe:textures/gui/tabs.png`.
-
-### TabManager
-
-**Package**: `decok.dfcdvadstf.catframe.ui.tab.TabManager`
-
-`TabManager` handles tab switching, state persistence (survives window resizes), and gives you access to the parent screen.
-
-| Method | What it does |
-|---|---|
-| `addButton(GuiButton)` | Add a button to the screen's button list. |
-| `registerTab(Tab)` | Register a tab instance (internal — use `TabRegistry` instead). |
-| `switchToTab(int tabId)` | Switch to a tab by ID. |
-| `drawScreen(...)` | Delegate drawing to the current tab. |
-| `actionPerformed(GuiButton)` | Delegate button clicks to the current tab. |
-| `mouseClicked(...)` | Delegate mouse clicks to the current tab. |
-| `keyTyped(...)` | Delegate keyboard input to the current tab. |
-| `reinitializeTabs(width, height)` | Re-init all tabs on window resize (preserves current tab). |
-| `getScreen()` | Get the parent `GuiScreen` instance. |
-| `getCurrentTabId()` | Get the currently active tab ID. |
-| `getTabCount()` | Get the total number of registered tabs. |
-| `getTabBar()` | Get the optional `TabBar` associated with this manager, or `null`. |
-
-Two ways to construct a `TabManager` — both require a `barId` so it knows which bucket of tabs to load:
-
-```java
-// Option 1: With a TabBar — barId is taken from bar.getBarId() automatically
-TabBar bar = new MyModTabBar();
-TabManager manager = new TabManager(screen, buttonList, width, height, bar);
-
-// Option 2: With a bare barId string — no TabBar, no custom background
-TabManager manager = new TabManager(screen, buttonList, width, height, "my_mod_bar");
-```
-
-Either way, `TabManager` only loads entries registered under that specific `barId` — tabs from other bars won't leak in.
-
-### TabState
-
-**Package**: `decok.dfcdvadstf.catframe.ui.tab.TabState`
-
-An enum that defines texture coordinates and text colors for the four tab interaction states — `NORMAL`, `HOVER`, `SELECTED`, `SELECTED_HOVER`. Used by the tab button renderer to pick the right texture slice and color.
-
-| State | Texture (u, v) | Text Color |
-|---|---|---|
-| `NORMAL` | (0, 0) | White (`0xFFFFFF`) |
-| `HOVER` | (0, 24) | Yellow (`0xFFFF55`) |
-| `SELECTED` | (0, 48) | White (`0xFFFFFF`) |
-| `SELECTED_HOVER` | (0, 72) | Yellow (`0xFFFF55`) |
-
----
-
-
-## TabButton
-
-**Package**: `decok.dfcdvadstf.catframe.ui.tab.TabButton`
-
-A tab button component managed by `TabBar`, rendered with nine-patch stretching across four state textures (normal / hovered / selected / selected+highlighted).
-
-### Text Colour Customisation
-
-Each `TabButton` has three **instance-level** colour fields — no more hardcoded `static final` constants. External mods can set them individually on any button:
-
-```java
-TabButton btn = new TabButton(myTab);
-
-btn.setColorSelected(0xFFFFFF);  // White — selected tab
-btn.setColorHovered(0xFFFF55);   // Yellow — mouse hover
-btn.setColorNormal(0xA0A0A0);    // Grey — default
-```
-
-Defaults (same as before — purely informational, no dependency needed):
-
-| State | Default Colour | Customisation Method |
-|---|---|---|
-| Selected | `0xFFFFFF` (white) | `setColorSelected(int)` |
-| Hovered  | `0xFFFF55` (yellow) | `setColorHovered(int)` |
-| Normal   | `0xA0A0A0` (grey)   | `setColorNormal(int)` |
-
-### Practical Example — Per-Bar Colour Scheme
-
-If you have a custom `TabBar`, you can apply a uniform colour scheme to all its tab buttons after `TabManager` initialises them:
-
-```java
-// Inside your screen's initGui()
-TabBar bar = new MyModTabBar();
-TabManager manager = new TabManager(this, buttonList, width, height, bar);
-
-// Customise every tab button in this bar
-for (TabRegistry.TabEntry entry : TabRegistry.getEntries(bar.getBarId())) {
-    TabButton btn = bar.getTabButton(entry.tabId);  // retrieve the button
-    if (btn != null) {
-        btn.setColorSelected(0x55FF55);  // green for selected
-        btn.setColorHovered(0xFFFF55);   // keep yellow for hover
-        btn.setColorNormal(0xAAAAAA);    // lighter grey for normal
+        // Add your widgets here (rebuilt on every switch to this tab)
+        addButton(new GuiButton(0, 10, 10, "vanilla buttons work too"));   // vanilla GuiButton
+        addWidget(new MyCatFrameWidget());                                 // CatFrame widget
+        addComponent(someGuiEventListener);                                // any GuiEventListener
     }
 }
 ```
 
-> **Note**: `TabButton` textures (the four state .png files) are still controlled via `TabBar.setTabTexture()` and individual `Tab.getTabTexture()`. The colour customisation above only affects the **text colour** drawn on top of those textures.
+- Three add methods: `addButton(GuiButton)` (vanilla buttons, handled uniformly by TabManager), `addWidget(Object)`, `addComponent(GuiEventListener)`.
+- You may also override `drawScreen` / `actionPerformed` / `mouseClicked` / `keyTyped` for custom behavior.
+- Custom tab texture: `setTabTexture(ResourceLocation)` (single texture) or `setTabTextures(TabTextures)` (four states: normal/hovered/selected/selected-hovered). Unset → default `catframe:textures/gui/tabs/tab.png`.
 
-### Getting a TabButton Reference
-
-`TabBar` exposes tab buttons via:
-
-```java
-// After arrangeNavElements() has been called
-TabButton btn = tabBar.getTabButton(int tabId);
-```
-
-Returns `null` if no button exists for that ID.
-
----
-
-## TabBar
-
-**Package**: `decok.dfcdvadstf.catframe.ui.tab.TabBar`
-
-`TabBar` is an abstract container bar for tabs. It provides a common background for the tab area and holds the tabs that belong to it. Each `TabBar` has a unique ID, and subclasses customise the look (solid colour fill + optional tiled texture, defaults to solid black).
-
-This is the piece you extend if you want a distinct visual style for your screen's tab area.
-
-### Properties
-
-| Property | Type | Default | Description |
-|---|---|---|---|
-| `barId` | `String` | *(required)* | Unique identifier for this bar, set via constructor. |
-| `backgroundColor` | `int` | *（optional）* default: `0xFF000000` | Solid background colour in ARGB format. |
-| `backgroundTexture` | `ResourceLocation` | *（optional）* default: `null` | Optional tiled background texture (16×16 tile). |
-| `tabTexture` | `ResourceLocation` | *（optional）* default: `catframe:textures/gui/tabs.png` | Default tab button texture for all tabs in this bar. |
-
-### Key Methods
-
-| Method | What it does |
-|---|---|
-| `drawBackground(x, y, width, height)` | Draws the bar background — solid colour fill first, then optional tiled texture on top. |
-| `registerEntry(TabEntry)` | Register a `TabRegistry.TabEntry` into this bar. Called automatically by `TabManager` during construction. |
-| `getAllEntries()` | Get all registered entries (ordered by insertion). |
-| `getEntry(int tabId)` | Get an entry by its tab ID. |
-| `registerTab(Tab)` | Register a tab instance directly into this bar. |
-| `getAllTabs()` | Get all tab instances (ordered by creation). |
-| `getTab(int tabId)` | Get a tab by its ID. |
-| `containsTab(int tabId)` | Check if this bar contains a tab with the given ID. |
-| `getTabCount()` | Get the number of tab instances. |
-| `getBarId()` | Get the unique bar identifier. |
-| `getTabButton(int tabId)` | Get the `TabButton` for the given tab ID, or `null` if not found. After `arrangeNavElements()` has been called. |
-
-Subclasses may override `drawTiledBackground(x, y, width, height)` to customise how the tiled texture is rendered.
-
-### Custom TabBar Example (After 0.0.3)
+**Even simpler: `GridLayoutTab`** — plug into a grid layout without hand-writing the initGui registration:
 
 ```java
-import decok.dfcdvadstf.catframe.ui.tab.TabBar;
-import net.minecraft.util.ResourceLocation;
+public class MyGridTab extends GridLayoutTab {
 
-public class MyModTabBar extends TabBar {
-
-    public MyModTabBar() {
-        super("my_mod_bar");           // Unique bar ID
-        setBackgroundColor(0xFF2D2D2D); // Optional dark grey solid fill
-        setBackgroundTexture(           // Optional tiled texture
-            new ResourceLocation("mymod", "textures/gui/bar_bg.png"));
-        setTabTexture(                  // Optional: override default tab texture
-            new ResourceLocation("mymod", "textures/gui/tab_buttons.png"));
+    public MyGridTab() {
+        super(104, "my_mod.tab.grid");
+        // GridLayoutTab carries a protected final GridLayout layout field;
+        // add things in the constructor (initGui auto-registers and centers it)
+        layout.addChild(Button.builder(Text.literal("Button"), b -> { }).build());
     }
 }
 ```
 
-> **Notes**: Although except bar ID, rest of these are optional and can leave it unimplemented, this will end up with a soild black fill.
-> Which means: `public MyModTabBar() {super("my_mod_bar");}` equals 
-> ```java
-> public MyModTabBar() {
->   super("my_mod_bar");
->   setBackgroundColor("0XFF000000");
->   setTabTexture(
->   new ResourceLocation("catframe", "textures/gui/tabs/buttons.png"));
-> }
-> ```
-
-### Usage with TabManager
+**`LoadingTab`**: a placeholder page while loading.
 
 ```java
-// 1. Register tabs during preInit — specify which bar they belong to
-TabRegistry.registerTab("my_mod_bar", MyCustomTab::new, 103, "mymod.tab.custom", 5);
-
-// 2. Create your TabBar (its barId must match what you registered under)
-TabBar bar = new MyModTabBar(); // super("my_mod_bar") inside
-
-// 3. Pass it to TabManager — only "my_mod_bar" entries get loaded
-TabManager manager = new TabManager(screen, buttonList, width, height, bar);
+new LoadingTab(105, "my_mod.tab.loading",
+        Text.literal("Loading"), Text.literal("Preparing data..."));
 ```
 
----
-
-## TabRegistry
-
-**Package**: `decok.dfcdvadstf.catframe.ui.tab.TabRegistry`
-
-The static registry for external mods to register custom tabs. Entries are **bucketed by `barId`** — so a statistics screen's tabs won't pollute the create-world screen, and vice versa. Register your tabs during mod init with the target `barId`, and when the corresponding screen opens, `TabManager` freezes that bucket and creates only its own tabs.
-
-### Key Methods
-
-| Method | What it does |
-|---|---|
-| `registerTab(String, Supplier<Tab>, int, String, int)` | Register with a String name key + priority. |
-| `registerTab(String, Supplier<Tab>, int, String)` | Register with a String name key (priority defaults to tabId). |
-| `registerTab(String, Supplier<Tab>, int, Text, int)` | Register with a `Text` title + priority. |
-| `registerTab(String, Supplier<Tab>, int, Text)` | Register with a `Text` title (priority defaults to tabId). |
-| `getEntries(String barId)` | Get all entries for that bar, sorted by priority (unmodifiable). |
-| `isFrozen(String barId)` | Check if a specific bar's bucket is frozen. |
-| `freeze(String barId)` | Freeze a bar's bucket. Called internally by `TabManager`. |
-| `clear(String barId)` | Clear a specific bar's bucket (testing/reset). |
-| `clearAll()` | Clear everything (testing/reset). |
-
-### Parameters
-
-| Parameter | Type | What it means |
-|---|---|---|
-| `barId` | `String` | Which bar this tab belongs to. Must match the `TabBar`'s `barId` (or the string you pass to `TabManager`). |
-| `factory` | `Supplier<Tab>` | A factory that creates your `Tab` instance. Called once when `TabManager` is constructed. |
-| `tabId` | `int` | Unique tab ID **within a bar**. Built-in tabs use 100–102, so **start from 103**. |
-| `nameKey` / `nameText` | `String` or `Text` | Tab title. Use `String` for simple I18n keys (no colon → `I18n.format`), or `Text` for namespace-based lazy translation via CatFrame's `LocalizationManager`. Internally stored as both `nameKey` (raw string, always present) and `nameText` (Text, may be null if registered with String). |
-| `priority` | `int` | Sort order — lower comes first. Defaults to `tabId` if not specified. Built-in tabs use 0, 1, 2. |
-
-Entries are sorted by `priority` ascending, then `tabId` ascending as a tiebreaker. The uniqueness check for `tabId` only applies within the same `barId` bucket — two different bars can safely share the same numeric ID.
-
-### Registration Example
-
-**String key (classic I18n):**
+### 5.3 Step 3: Assemble TabManager + TabBar
 
 ```java
-import cpw.mods.fml.common.Mod;
-import cpw.mods.fml.common.event.FMLPreInitializationEvent;
-import decok.dfcdvadstf.catframe.ui.tab.AbstractScreenTab;
-import decok.dfcdvadstf.catframe.ui.tab.Tab;
-import decok.dfcdvadstf.catframe.ui.tab.TabManager;
-import decok.dfcdvadstf.catframe.ui.tab.TabRegistry;
-import net.minecraft.client.gui.GuiButton;
+// Construct the TabManager (freezes the bar's registration window, loads your tabs in order)
+TabManager tabManager = new TabManager("my_mod_bars", this /* Screen */);
 
-@Mod(modid = "mymod", name = "My Mod", version = "1.0")
-public class MyMod {
+// Construct and bind the TabBar (TabBar is abstract; pass your implementation to build)
+TabBar tabBar = TabBar.builder(tabManager, 200)   // width 200
+    .addTabs()                                    // fetch all tabs from the registry
+    .build(new MyTabBar("my_mod_bars"));
+```
 
-    @Mod.EventHandler
-    public void preInit(FMLPreInitializationEvent event) {
-        TabRegistry.registerTab(
-            "create_world",          // Target bar ID
-            MyCustomTab::new,        // Supplier<Tab> factory
-            103,                     // Unique tab ID (start from 103)
-            "mymod.tab.custom",      // Localization key (no colon → I18n.format)
-            5                        // Sort priority (lower = earlier)
-        );
+`TabManager` has 5 constructors: `(TabBar, Screen)` / `(barId, Screen)` / `(Consumer<TabBar>, Screen)` / `(Consumer<TabBar>, Screen, Component)` / `(barId, Screen, Component)` — pick as needed. Core methods:
+
+```java
+tabManager.switchToTab(103);          // switch page
+tabManager.setCurrentTab(tab, true);  // programmatically set the current tab (true = relayout now)
+tabManager.setTabArea(new ScreenRectangle(x, y, w, h));   // content area rect
+tabManager.setTabCallbacks(onSwitch, onInit);             // switch/init callbacks
+tabManager.reinitializeTabs();        // rebuild all
+tabManager.getCurrentTabId();  tabManager.getCurrentTab();
+tabManager.getTabCount();  tabManager.getAllTabs();  tabManager.getSortedTabIds();
+```
+
+**Note**: if a registered `tabId` doesn't match the value passed into the TabManager constructor, it throws `TabUncorrespondException` (registration and loading must agree).
+
+### 5.4 TabBar — The Nav Bar Itself
+
+`TabBar` is abstract — subclass it (reference: create in `initGui`, draw nav with `drawNavButtons`, handle input via `mouseClickedNav`/`keyPressedNav`):
+
+```java
+public class MyTabBar extends TabBar {
+    public MyTabBar(String barId) {
+        super(barId);
+        setBackgroundColor(0xFF000000);                       // pure black by default
+        setBackgroundTexture(new ResourceLocation("my_mod", "textures/gui/bar.png")); // or a texture (16×16 tiled)
+        setTabTexture(new ResourceLocation("my_mod", "textures/gui/tab.png"));
     }
 }
 ```
 
-```java
-// Tab constructor — String key, no colon, auto-fallback to I18n.format
-public MyCustomTab() {
-    super(103, "mymod.tab.custom");
-}
-```
-
-And don't forget the localization in your lang file:
-```properties
-mymod.tab.custom=My Tab
-```
-
-**Text key (CatFrame namespace-based):**
-
-```java
-import decok.dfcdvadstf.catframe.ui.Text;
-// ... same imports as above
-
-public class MyMod {
-
-    @Mod.EventHandler
-    public void preInit(FMLPreInitializationEvent event) {
-        TabRegistry.registerTab(
-            "create_world",
-            MyCustomTab::new,
-            104,
-            Text.translatable("mymod", "tab.fancy"),  // Text title
-            5
-        );
-    }
-}
-```
-
-```java
-// Tab constructor — explicit Text, lazy translation via LocalizationManager
-public MyCustomTab() {
-    super(104, Text.translatable("mymod", "tab.fancy"));
-}
-```
-
-Or use the colon shorthand (auto-wraps in `Text.translatable`):
-```java
-TabRegistry.registerTab("create_world", MyCustomTab::new, 105, "mymod:tab.quick");
-// Tab constructor
-public MyCustomTab() {
-    super(105, "mymod:tab.quick");  // colon → auto Text.translatable
-}
-```
-
-### Things to Keep in Mind
-
-- **Register early** — like `FMLPreInitializationEvent`. Once `TabManager` is constructed for a given bar, that bar's bucket freezes; registering to it after that throws an `IllegalStateException`.
-- **Tab IDs must be unique within a bar** — duplicate IDs in the same bucket throw an `IllegalArgumentException`. Different bars can reuse the same numeric IDs without conflict.
-- **`barId` must match** — the string you pass to `registerTab()` must be the same as the `TabBar`'s `barId` (or the string passed directly to `TabManager`). Typos mean your tab silently won't appear.
-- **`AbstractScreenTab` constructor tabId must match registration** — `TabManager` now enforces this at init time. If `tab.getTabId()` doesn't equal the entry's `tabId`, a `TabUncorrespondException` is thrown with a clear message. No more silent mismatches.
-- **String vs Text** — both `registerTab(... String nameKey)` and `registerTab(... Text nameText)` overloads exist. Pick whichever matches your tab's constructor. The String overload sets `entry.nameText = null`; the Text overload sets `entry.nameKey = text.getRaw()` and keeps `entry.nameText` for display.
-- **`initGui()` gets called by `TabManager`** — on init and on resize. Always call `super.initGui()`.
+- Layout constants: `NAV_HEIGHT` (24), `MAX_TABS_WIDTH` (400), `MARGIN` (14); `setNavWidth(int)` changes the nav area width.
+- `TabBar.builder(tabManager, width)` chains: `.addTabs()` (add specified tabs) / `.addAllFromManager()` (add all) → `.build(yourTabBar)`.
+- **Keyboard navigation is built in**: `Ctrl+Tab` next, `Ctrl+Shift+Tab` previous, `Ctrl+number` jumps to the Nth tab (LWJGL keycodes 2–11).
+- `TabButton` is the nav button implementation (four-state texture: `tab.png` / `tab_highlighted` / `tab_selected` / `tab_selected_highlighted`, 130×24 source with 2px edges). Normally you don't create these yourself — `TabBar.arrangeNavElements()` does it; to customize, override that or use `TabButton`'s `setStateTexture(...)` / `setColorSelected(0xFFFFFF)` / `setColorHovered(0xFFFF55)` / `setColorNormal(0xA0A0A0)` / `setOnPress(Runnable)`.
+- Texture priority: `Tab.getTabTextures()` (four states) > `Tab.getTabTexture()` (single texture) > instance-level colors and texture.
 
 ---
 
-## Layouts
+## 6. Toasts
 
-**Package**: `decok.dfcdvadstf.catframe.ui.layouts`
+The modern `ToastComponent` system: notification boxes that slide in from a screen corner, auto-queue, auto-stack and auto-dismiss. All in `ui.components.toast`.
 
-A layout system for arranging UI elements — think of it as flexible containers that automatically compute child positions so you don't have to hardcode coordinates everywhere. Every layout is itself an `ILayout`, so you can nest layouts inside other layouts.
-
-The idea is simple: you add children (any `ILayout`), set a few properties like padding and spacing, call `recalculate()`, and bam — everything falls into place. You can even switch layouts at runtime without touching child positions.
-
-### The Hierarchy
-
-```
-ILayout                          ← base: x, y, width, height
-  └── Layout                     ← adds children, padding, spacing, recalculate, draw
-        └── AbstractLayout       ← base impl: manages children, auto-recalculates
-              ├── SimpleLayout   ← bounding-box container (no auto-arrangement)
-              ├── LinearLayout   ← single row/column (HORIZONTAL / VERTICAL)
-              │     ├── HorizontalLayout  ← preset horizontal + centre
-              │     └── VerticalLayout    ← preset vertical + centre
-              ├── GridLayout     ← fixed-column grid
-              ├── EqualSpacingLayout     ← evenly distributed children
-              └── HeaderFooterLayout     ← three zones, draws ContentPanel background
-```
-
-All layouts live under `decok.dfcdvadstf.catframe.ui.layouts`.
-
----
-
-### Common Properties
-
-Every layout inherits these from `AbstractLayout`:
-
-| Property | Type | Default | Description |
-|---|---|---|---|
-| `padding` | `int` | 4 | Space around the content area (applied on all sides). Changing it triggers `recalculate()`. |
-| `spacing` | `int` | 2 | Gap between children. Changing it triggers `recalculate()`. |
-| `children` | `List<ILayout>` | *(empty)* | Managed via `add()`, `remove()`, `clear()`. |
-| `x`, `y` | `int` | 0 | Top-left position of the layout. |
-| `width`, `height` | `int` | 0 | Calculated automatically by `recalculate()`, or set externally. |
+### 6.1 The Manager
 
 ```java
-// Chaining works because add() returns the layout itself
-layout.add(child1).add(child2).setPadding(8).setSpacing(4);
+ToastManager toastManager = new ToastManager(mc);   // usually a field, one per Screen
+toastManager.addToast(new SimpleToast("Saved", "Your progress was written to disk"));
+toastManager.update();   // call every tick (drives animation and queue)
+toastManager.render(mouseX, mouseY, partialTicks);   // render (auto-skipped when F1 hides the UI)
 ```
 
-And there's a batch variant:
-```java
-layout.addAll(header, content, footer);
-```
+- Each corner has 5 independent slots (`MAX_SLOT_COUNT`); animation takes 600ms (`ANIMATION_DURATION_MS`).
+- Slot usage is computed from toast height; toasts in the same corner stack without colliding.
+- `getToast(clazz, token)` finds a visible toast by type+token (useful with SystemToast dedup); `clear()` empties everything.
 
----
+### 6.2 Ready-Made Flavors
 
-### SimpleLayout
-
-A general-purpose container. It doesn't rearrange children at all — they keep whatever position they already have. `recalculate()` just computes the bounding box of all children plus padding, so the layout knows its own size.
-
-Use this when you want to group elements but handle positioning yourself.
+**SimpleToast** — text notification, size adapts (min width 80):
 
 ```java
-SimpleLayout group = new SimpleLayout(6); // padding = 6
-// Manually position each child relative to the group
-group.add(someWidget);
-someWidget.setPosition(group.getX() + 8, group.getY() + 8);
+// Static factories ship icon prefixes and colors
+toastManager.addToast(SimpleToast.success("Quest complete", "Reward granted"));
+toastManager.addToast(SimpleToast.warning("Heads up", "Inventory almost full"));
+toastManager.addToast(SimpleToast.error("Failed", "Not enough materials"));
+toastManager.addToast(SimpleToast.info("Tip", "Press E to open your inventory"));
+
+// Or just new: new SimpleToast(title, description[, displayTimeMs])
 ```
 
-> **Why would you use this?** Sometimes you just need a container for drawing or event-handling purposes, without any automatic arrangement. `SimpleLayout` gives you that without imposing a layout strategy.
-
----
-
-### LinearLayout / HorizontalLayout / VerticalLayout
-
-These arrange children in a single line — either left-to-right or top-to-bottom. `HorizontalLayout` and `VerticalLayout` are convenience wrappers with sensible defaults.
-
-#### Axis & Alignment
-
-`LinearLayout` has two enums:
-
-- **`Axis`**: `HORIZONTAL` or `VERTICAL` — the primary arrangement direction.
-- **`Alignment`**: controls how children sit on the perpendicular axis:
-  - `START` — clump at the left/top edge.
-  - `CENTER` — centred.
-  - `END` — clump at the right/bottom edge.
-  - `FILL` — stretch to fill the available space.
+**SystemToast** — system notifications, auto-wrapped text (180px wide), deduplicated by id:
 
 ```java
-// Vertical column, children centred horizontally
-LinearLayout column = new LinearLayout(Axis.VERTICAL, Alignment.CENTER);
-column.setSpacing(6).setPadding(10);
-column.add(button1).add(button2).add(button3);
-column.setPosition(20, 30);
-column.recalculate();
+SystemToastId id = new SystemToastId();                    // default 5000ms
+SystemToast.add(toastManager, id, "New version", "Update found");
+SystemToast.addOrUpdate(toastManager, id, "New version", "Update revised");  // same id: reset content and extend time
+id.forceHide();   // immediately hide the toast with this id
 ```
 
-Or grab the convenience versions:
+**ItemToast** — notification with an item icon (180×48):
 
 ```java
-// Horizontal row, children vertically centred by default
-HorizontalLayout row = new HorizontalLayout();
-row.setSpacing(8).add(icon).add(label).add(button);
-
-// Vertical column, centred horizontally
-VerticalLayout col = new VerticalLayout();
-col.addAll(title, description, actionRow);
+toastManager.addToast(new ItemToast(itemStack, "Obtained", "Diamond x3"));
 ```
 
-Both convenience layouts default to `CENTER` alignment on the perpendicular axis — so `HorizontalLayout` centres children vertically, `VerticalLayout` centres them horizontally. Need a different alignment? Pass it to the constructor or call `setAlignment()`.
+### 6.3 Custom BaseToast
 
----
-
-### GridLayout
-
-Arranges children in a fixed-column grid, left-to-right then top-to-bottom. Each cell can be auto-sized from the largest child, or you can fix a cell size.
-
-Children are centred within their cell — so mismatched sizes still look tidy.
-
-```java
-// Three columns, auto-sized cells (largest child dictates cell size)
-GridLayout grid = new GridLayout(3);
-grid.setSpacing(4).setPadding(6);
-grid.add(btn1).add(btn2).add(btn3).add(btn4);
-grid.recalculate();
-
-// Or use fixed 60x20 cells
-GridLayout fixed = new GridLayout(2, 60, 20);
-```
-
-Properties you can tweak:
-
-| Method | Description |
-|---|---|
-| `setColumns(int)` | Change column count (min 1). |
-| `setCellSize(w, h)` | Fix cell dimensions. Set to 0 to auto-size again. |
-| `getColumns()` / `getCellWidth()` / `getCellHeight()` | Read current values. |
-
----
-
-### EqualSpacingLayout
-
-Distributes children evenly across the available space. Instead of a fixed gap (like `LinearLayout`), it calculates the gap automatically so that children span the full content width or height.
-
-This is your go-to for things like evenly spaced toolbar buttons or a row of action icons.
-
-```java
-EqualSpacingLayout toolbar = new EqualSpacingLayout(EqualSpacingLayout.Axis.HORIZONTAL);
-toolbar.add(undoBtn).add(redoBtn).add(saveBtn).add(deleteBtn);
-// Children are now evenly spread across the toolbar width
-toolbar.setPosition(10, 10);
-toolbar.recalculate();
-```
-
-If you set a fixed width/height beforehand, children are distributed within that space. If not, the layout auto-sizes from its children's total width plus the calculated gaps.
-
----
-
-### HeaderFooterLayout
-
-A three-zone layout: **header** at the top, **content** in the middle, **footer** at the bottom. By default it draws itself using `ContentPanelRenderer.drawContentPanel()` — the tiled background with header/footer separator lines, no extra effort needed.
-
-The header and footer are centred horizontally; the content area stretches to fill whatever vertical space remains.
-
-```java
-HeaderFooterLayout panel = new HeaderFooterLayout();
-panel.setHeader(titleWidget);
-panel.setContent(scrollableList);
-panel.setFooter(doneButton);
-
-// Position and size — the recalculate(availableWidth, availableHeight)
-// variant is handy when the parent knows the exact space
-panel.setPosition(10, 10);
-panel.recalculate(panelWidth, panelHeight);
-
-// Drawing includes ContentPanel background automatically
-// Call this in your drawScreen()
-panel.draw(mouseX, mouseY, partialTicks);
-```
-
-Want to skip the background rendering? `new HeaderFooterLayout(false)` or `setDrawPanel(false)`.
-
-| Method | Returns | Description |
-|---|---|---|
-| `setHeader(ILayout)` | `Layout` | Sets the header slot (index 0). |
-| `setContent(ILayout)` | `Layout` | Sets the content slot (index 1). |
-| `setFooter(ILayout)` | `Layout` | Sets the footer slot (index 2). |
-| `getHeader()` | `ILayout` / `null` | Returns the header child. |
-| `getContent()` | `ILayout` / `null` | Returns the content child. |
-| `getFooter()` | `ILayout` / `null` | Returns the footer child. |
-| `recalculate(w, h)` | — | Recalculate with explicit dimensions. |
-
----
-
-### Drawing
-
-The `draw(mouseX, mouseY, partialTicks)` method is a no-op by default, but `HeaderFooterLayout` overrides it to render the `ContentPanelRenderer` background. If you're making a custom layout that draws something, just override `draw()` in your subclass.
-
----
-
-### Nesting layouts
-
-Since every layout is an `ILayout`, you can mix and match freely — a `GridLayout` inside a `VerticalLayout` inside a `HeaderFooterLayout`, for instance. Each child gets positioned by its parent layout, then positions its own children in turn.
-
-```java
-HeaderFooterLayout screen = new HeaderFooterLayout();
-screen.setHeader(new TextWidget("Settings"));
-
-VerticalLayout body = new VerticalLayout();
-body.add(new SomeWidget());
-
-GridLayout grid = new GridLayout(2);
-grid.add(opt1).add(opt2).add(opt3).add(opt4);
-body.add(grid);
-
-screen.setContent(body);
-screen.setFooter(new TextWidget("v1.0"));
-screen.recalculate(width, height);
-```
-
-> **One thing to keep in mind**: always call `recalculate()` on the outermost layout after you're done adding children — it cascades down because each layout's `add()` already triggers its own recalculation.
-
----
-
-## GridLayoutTab
-
-**Package**: `decok.dfcdvadstf.catframe.ui.tab.GridLayoutTab`
-
-An abstract tab backed by a `GridLayout` — arranges children in a fixed-column grid and centres the whole thing within the screen. Subclasses only need to override `buildLayout()` to populate content; no coordinate juggling required.
-
-### Constructors
-
-| Constructor | Description |
-|---|---|
-| `GridLayoutTab(int tabId, String tabNameKey)` | Default 2 columns, auto-sized cells |
-| `GridLayoutTab(int tabId, String tabNameKey, int columns)` | Custom column count |
-| `GridLayoutTab(int tabId, String tabNameKey, int columns, int cellW, int cellH)` | Custom columns + fixed cell size |
-
-### Abstract Method
-
-```java
-protected abstract void buildLayout(GridLayout layout);
-```
-
-Called once during `initGui()`, before the layout is arranged. Subclasses add children to `layout` here — the framework handles positioning and centring.
-
-### Lifecycle
-
-`initGui()` flow:
-
-1. Clear the layout (`layout.clear()`)
-2. Call `buildLayout(layout)` — subclass fills in children
-3. Call `arrangeAndCenter(width, height)` — arrange and centre the grid
-4. Walk children and auto-register any `GuiButton` with `TabManager`
-
-Centring rules — matching 26.1's `alignInRectangle(layout, rect, 0.5F, 0.1666F)`:
-- **Horizontal**: centred (0.5)
-- **Vertical**: roughly one-sixth from the top (0.16666667)
-
-### Full Example
-
-```java
-import decok.dfcdvadstf.catframe.ui.tab.GridLayoutTab;
-import decok.dfcdvadstf.catframe.ui.tab.TabRegistry;
-import decok.dfcdvadstf.catframe.ui.layouts.GridLayout;
-import net.minecraft.client.gui.GuiButton;
-
-public class OptionsTab extends GridLayoutTab {
-
-    public OptionsTab() {
-        super(103, "mymod.tab.options", 2); // 2 columns
-    }
-
-    @Override
-    protected void buildLayout(GridLayout layout) {
-        layout.add(new GuiButton(1, 0, 0, "Option A"));
-        layout.add(new GuiButton(2, 0, 0, "Option B"));
-        layout.add(new GuiButton(3, 0, 0, "Option C"));
-        layout.add(new GuiButton(4, 0, 0, "Option D"));
-    }
-
-    @Override
-    public void actionPerformed(GuiButton button) {
-        switch (button.id) {
-            case 1: /* handle A */ break;
-            case 2: /* handle B */ break;
-        }
-    }
-}
-
-// Register during preInit
-TabRegistry.registerTab("create_world", OptionsTab::new, 103, "mymod.tab.options", 5);
-```
-
-### API Reference
-
-| Method | Description |
-|---|---|
-| `buildLayout(GridLayout)` | Abstract — subclass fills in children here |
-| `getLayout()` | Direct access to the underlying `GridLayout` (advanced usage) |
-| `arrangeAndCenter(int, int)` | Re-arrange and centre the grid (called automatically on resize) |
-
----
-
-## Component System
-
-CatFrame provides a unified component system inspired by higher-version Minecraft's `LayoutElement + Renderable + GuiEventListener`. All UI controls implement the `Component` interface.
-
-### Component Interface
-
-**Package**: `decok.dfcdvadstf.catframe.ui.components.Component`
-
-```java
-public interface Component extends ILayout {
-    int getX(); void setX(int x);
-    int getY(); void setY(int y);
-    int getWidth(); int getHeight();
-    boolean isVisible(); void setVisible(boolean visible);
-    boolean isActive(); void setActive(boolean active);
-
-    default void render(int mouseX, int mouseY, float partialTicks) {}
-    default void mouseClicked(int mouseX, int mouseY, int mouseButton) {}
-    default void keyTyped(char typedChar, int keyCode) {}
-    default void mouseScrolled(int delta) {}
-    default void mouseDrag(int mouseX, int mouseY, int mouseButton, long timeSinceLastClick) {}
-    default void mouseReleased(int mouseX, int mouseY, int mouseButton) {}
-    default boolean isMouseOver(int mouseX, int mouseY) { ... }
-}
-```
-
-### Component Hierarchy
-
-```
-Component (interface)
-  └── AbstractComponent (base impl: position, visibility, drawing utils)
-        ├── AbstractButton (press/hover/sound logic)
-        │     ├── Button (simple text button)
-        │     └── CyclingButton<T> (generic cycling button)
-        ├── CyclingArea<T> (cycling with textured background)
-        ├── EditBox (text input field)
-        ├── StringWidget (text display)
-        ├── WaitingPanel (loading spinner)
-        ├── GuiButtonAdapter (wraps vanilla GuiButton as Component)
-        └── Toast (notification system)
-              ├── BaseToast
-              │     ├── SimpleToast
-              │     ├── SystemToast
-              │     └── ItemToast
-              └── ...
-```
-
----
-
-## CyclingButton\<T\>
-
-**Package**: `decok.dfcdvadstf.catframe.ui.components.CyclingButton`
-
-A generic cycling button, extending `AbstractButton` with unified texture backgrounds. Supports click and scroll wheel cycling.
-
-### Differences from GuiCyclableButton
-
-| | `GuiCyclableButton<T>` | `CyclingButton<T>` |
-|---|---|---|
-| Base class | `GuiButton` (vanilla) | `AbstractButton` (Component) |
-| Texture | Vanilla button texture | CatFrame custom texture |
-| Builder | `.build(id, x, y, w, h, callback)` | `.build(x, y, w, h, callback)` |
-| Event dispatch | `actionPerformed(GuiButton)` | `mouseClicked()` / `render()` |
-
-New code should use `CyclingButton`.
-
-### Usage
-
-```java
-CyclingButton<EnumDifficulty> diffBtn = CyclingButton.<EnumDifficulty>builder(
-        d -> I18n.format(d.getDifficultyResourceKey()))
-    .values(EnumDifficulty.values())
-    .initially(EnumDifficulty.NORMAL)
-    .label("Difficulty:")
-    .build(x, y, 200, 20, (button, value) -> {
-        setDifficulty(value);
-    });
-```
-
-Boolean on/off convenience:
-
-```java
-CyclingButton<Boolean> cheatsBtn = CyclingButton.onOffBuilder()
-    .initially(false)
-    .build(x, y, 200, 20, (button, value) -> setAllowCheats(value));
-```
-
----
-
-## CyclingArea\<T\>
-
-**Package**: `decok.dfcdvadstf.catframe.ui.components.CyclingArea`
-
-A generic cycling selection area, extending `AbstractComponent`. Supports textured backgrounds (9-slice stretching), click and scroll wheel cycling, and label text display. Integrates with the unified component system.
-
-```java
-CyclingArea<EnumDifficulty> area = CyclingArea.<EnumDifficulty>builder(
-        d -> I18n.format(d.getDifficultyResourceKey()))
-    .values(EnumDifficulty.values())
-    .initially(EnumDifficulty.NORMAL)
-    .build(x, y, 200, 20, (area, value) -> { ... });
-```
-
----
-
-## EditBox
-
-**Package**: `decok.dfcdvadstf.catframe.ui.components.EditBox`
-
-Text input field inspired by higher-version Minecraft's `EditBox`. Supports textured backgrounds or vanilla black/white style, and vanilla-style cursor.
-
-```java
-EditBox seedBox = new EditBox(x, y, 200, 20);
-seedBox.setHint("Enter seed...");
-seedBox.setMaxLength(64);
-seedBox.setUseVanillaTexture(false); // Use CatFrame texture
-```
-
----
-
-## Toast System
-
-CatFrame provides a higher-version-style toast notification system with queuing, animations, and multi-slot display.
-
-### Toast Interface
-
-**Package**: `decok.dfcdvadstf.catframe.ui.components.toast.Toast`
-
-```java
-public interface Toast extends Component {
-    int DEFAULT_WIDTH = 160;
-    int SLOT_HEIGHT = 32;
-
-    Visibility getWantedVisibility();
-    void update(ToastManager manager, long fullyVisibleForMs);
-    void render(int mouseX, int mouseY, float partialTicks);
-    default Object getToken() { return this; }
-    default int occupiedSlotCount() { ... }
-    default float xPos(int screenWidth, float visiblePortion) { ... }
-    default float yPos(int firstSlotIndex) { ... }
-}
-```
-
-### ToastManager
-
-```java
-ToastManager toastManager = new ToastManager(mc);
-
-// Called in tick
-toastManager.update();
-
-// Called in render
-toastManager.render();
-```
-
-- Maximum 5 slots displayed simultaneously
-- Slide-in/slide-out animation: 600ms
-- Automatic queue management
-
-### SimpleToast
-
-Simple text notification with adaptive sizing:
-
-```java
-// Basic usage
-toastManager.addToast(new SimpleToast("Hello World"));
-toastManager.addToast(new SimpleToast("Title", "Description"));
-
-// Convenience factories
-SimpleToast.success("Saved!");     // Green ✓
-SimpleToast.warning("Low space");  // Yellow ⚠
-SimpleToast.error("Failed!");      // Red ✗
-SimpleToast.info("Tip: ...");      // Cyan ℹ
-```
-
-### SystemToast
-
-System notification with icon and automatic word wrap:
-
-```java
-SystemToast.SystemToastId id = new SystemToast.SystemToastId(8000L);
-
-// Add new
-SystemToast.add(toastManager, id, "Update Available", "Version 2.0 is out!");
-
-// Update existing Toast (resets content if exists)
-SystemToast.addOrUpdate(toastManager, id, "Downloading...", "50% complete");
-```
-
-### ItemToast
-
-Toast with an item icon:
-
-```java
-toastManager.addToast(new ItemToast(
-    new ItemStack(Items.diamond),
-    "Achievement Get!",
-    "Diamonds!"
-));
-```
-
-### Custom Toast
-
-Extend `BaseToast` to create custom toasts:
+Extend `BaseToast` and implement `renderContent(FontRenderer, long)`; everything else is configuration:
 
 ```java
 public class MyToast extends BaseToast {
     public MyToast() {
-        setBackgroundTexture(new ResourceLocation("mymod", "textures/gui/toast.png"));
-        // Or null for solid color fallback
+        super(3000);   // display time in ms
+        setBackgroundTexture(new ResourceLocation("my_mod", "textures/gui/toast/my.png"));
+        // null = default texture catframe:textures/gui/toast/default.png;
+        // unset → falls back to solid colors (0xCC000000 bg + 0xFF555555 border)
+        setShowSound(new SoundEvent(...));   // optional: slide-in sound
+        setHideSound(new SoundEvent(...));   // optional: slide-out sound
+        setCorner(ToastCorner.BOTTOM_LEFT);  // default TOP_RIGHT (matches vanilla)
     }
 
     @Override
-    protected void renderContent(FontRenderer font, long fullyVisibleForMs) {
-        font.drawString("Custom!", 10, 10, 0xFFFFFF);
-    }
-
-    @Override
-    public void update(ToastManager manager, long fullyVisibleForMs) {
-        wantedVisibility = fullyVisibleForMs < 5000L ? Visibility.SHOW : Visibility.HIDE;
+    public void renderContent(FontRenderer font, long time) {
+        font.drawString("Custom content", 8, 8, 0xFFFFFF);
     }
 }
 ```
 
----
-
-## Style
-
-**Package**: `decok.dfcdvadstf.catframe.ui.Style`
-
-Text style class inspired by higher-version Minecraft's `net.minecraft.network.chat.Style`. Controls color, formatting, click/hover events, etc.
-
-```java
-Style style = Style.EMPTY
-    .withColor(TextColor.fromRgb(0xFF5555))
-    .withBold(true)
-    .withItalic(true)
-    .withClickEvent(new ClickEvent(ClickEvent.Action.OPEN_URL, "https://example.com"))
-    .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Text.literal("Click me!")));
-
-Text styled = Text.literal("Hello", style);
-```
-
-Supported formatting:
-
-| Attribute | Method |
-|------|------|
-| Color | `withColor(TextColor)` |
-| Bold | `withBold(boolean)` |
-| Italic | `withItalic(boolean)` |
-| Underlined | `withUnderlined(boolean)` |
-| Strikethrough | `withStrikethrough(boolean)` |
-| Obfuscated | `withObfuscated(boolean)` |
-| Click event | `withClickEvent(ClickEvent)` |
-| Hover event | `withHoverEvent(HoverEvent)` |
+`ToastCorner`: `TOP_LEFT` / `TOP_RIGHT` / `BOTTOM_LEFT` / `BOTTOM_RIGHT` — top corners stack downward, bottom corners upward, and each corner's slot pool is independent.
 
 ---
 
-## FrameLayout
+## 7. Overlays
 
-**Package**: `decok.dfcdvadstf.catframe.ui.layouts.FrameLayout`
-
-A stacking layout — children are placed in layers, with each child aligned within the frame according to `LayoutSettings`. The frame size is determined by the largest child (including padding).
+Persistent/temporary HUD-level layers (minimaps, status bars, hint boxes) that don't need a Screen. All in `ui.overlay`.
 
 ```java
-FrameLayout frame = new FrameLayout(200, 100);
+// Register an overlay
+OverlayManager.INSTANCE.register(myOverlay);
 
-// Center placement
-frame.addChild(someWidget);
-
-// Custom alignment (0.0=left/top, 0.5=center, 1.0=right/bottom)
-frame.addChild(otherWidget, settings -> settings.align(0.0F, 1.0F));
-
-frame.recalculate();
+// Remove / clear
+OverlayManager.INSTANCE.unregister(myOverlay);
+OverlayManager.INSTANCE.clearAll();
 ```
 
-Static utility methods:
+### 7.1 Writing an Overlay
+
+Implement the `Overlay` interface (it extends `GuiEventListener`, so size and event methods are inherited):
 
 ```java
-// Center within a rectangle
-FrameLayout.centerInRectangle(widget, x, y, width, height);
+public class MyHudBadge implements Overlay {
 
-// Custom alignment within a rectangle
-FrameLayout.alignInRectangle(widget, x, y, width, height, 0.5F, 0.1666F);
-```
+    @Override
+    public ScreenAnchor getAnchor() {
+        return ScreenAnchor.TOP_RIGHT;      // which screen point to anchor to
+    }
 
----
+    @Override
+    public int getOffsetX() { return -8; }   // offset from the anchor
+    @Override
+    public int getOffsetY() { return 8; }
 
-## Dependency Setup
+    @Override
+    public int getStackPriority() { return 1; }  // smaller = closer to the anchor; same anchor auto-stacks (2px gap)
 
-To use CatFrame as a dependency, add this to your `build.gradle`:
+    @Override
+    public boolean isBlocking() { return false; }  // true = swallows mouse/keyboard events (modal)
+    @Override
+    public boolean isPausingGame() { return false; } // SCREEN context only
 
-```gradle
-dependencies {
-    implementation 'com.github.song682:CatFrame:Tag'
+    @Override
+    public OverlayContext getContext() { return OverlayContext.SCREEN; }  // SCREEN / HUD / BOTH
+
+    @Override
+    public void update() { /* per-tick logic */ }
 }
 ```
 
-Replace `Tag` with the version you want from the [repository](https://github.com/song682/CatFrame).
+- **`ScreenAnchor` nine anchors**: `TOP_LEFT/TOP_CENTER/TOP_RIGHT`, `CENTER_LEFT/CENTER/CENTER_RIGHT`, `BOTTOM_LEFT/BOTTOM_CENTER/BOTTOM_RIGHT`. Bottom anchors stack upward, the rest downward.
+- **Contexts**: `SCREEN` = shown only while a screen is open; `HUD` = shown only in the game HUD (rendered with -1,-1); `BOTH` = always.
+- Rendering: SCREEN/BOTH contexts are driven by `renderAll(mouseX, mouseY, partialTicks)`, HUD context by `renderHud(partialTicks)` — CatFrame hooks call these automatically, you never call them yourself.
+- **Gotcha**: an overlay in the HUD context with `isPausingGame() == true` throws `IllegalStateException` (pausing only makes sense for screens).
+
+---
+
+## 8. Rendering & Drawing
+
+### 8.1 GuiDrawing — Draw a Rect
+
+```java
+GuiDrawing.drawRect(left, top, right, bottom, 0xCC000000);   // ARGB color
+```
+
+Blend/texture/Tessellator state is handled internally — a one-liner for solid rects.
+
+### 8.2 LoadingDotsText — Loading Dot Animation
+
+```java
+// Grab the text each frame; 200ms, three-frame loop: "o O o" → "o o O" → "O o o"
+font.drawString(LoadingDotsText.get(System.currentTimeMillis()), x, y, 0xFFFFFF);
+```
+
+### 8.3 GuiGraphicsExtractor — GUI Item Rendering
+
+The deferred-rendering pipeline counterpart of modern `GuiGraphics.item()`. **Use it to render items that have CatFrame-registered models:**
+
+```java
+GuiGraphicsExtractor gui = GuiGraphicsExtractor.getInstance();
+gui.item(stack, x, y);      // collects state only, doesn't draw immediately
+gui.extractDeferredElements();   // end-of-frame flush (called automatically by CatFrame hooks)
+```
+
+- Only items registered in `ModelRegistry` (`hasItemModel`) take this path; everything else goes through the vanilla pipeline.
+- Items with `oversized_in_gui` use a separate PiP channel, letting model geometry overflow the 16×16 slot.
+- The modelview matrix is snapshotted at the call site and restored at flush, so the call-site transform is reproduced exactly.
+
+### 8.4 ContentPanelRenderer — Panel Backgrounds & Separators
+
+```java
+ContentPanelRenderer.drawContentPanel(x, topY, width, bottomY);  // full panel background
+ContentPanelRenderer.drawHeaderSeparator(x, y, width);           // 2px header separator
+ContentPanelRenderer.drawFooterSeparator(x, y, width);           // 2px footer separator
+ContentPanelRenderer.drawSeparator(tex, x, y, width);            // custom separator texture
+ContentPanelRenderer.drawPanelBackground(x, y, width, height);   // background only
+```
+
+- Textures live under `catframe:textures/gui/seperator/` (**note the directory is "seperator", not "separator"**): `header_separator.png` (32×2), `footer_separator.png` (32×2), `panel_background.png` (16×16).
+- Internally delegates to `TextureStretching.drawTiled`, seamlessly tiling 16×16 units.
+
+---
+
+## 9. Texture Stretching: TextureStretching
+
+Nine-patch/tiling stretch utility (`ui.util`) — GUI buttons and panel backgrounds all rely on it. Two modes: **direct calls** or **mcmeta data-driven**.
+
+### 9.1 Direct Calls
+
+```java
+// Nine-patch: 4 corners fixed, 4 edges tiled, center tiled
+TextureStretching.drawNinePatch(tex, x, y, w, h,
+        edgeL, edgeT, edgeR, edgeB, texW, texH);
+
+// Fixed ends + repeated middle (three-patch): left edgeL fixed, right edgeR fixed, middle repeats tileW
+TextureStretching.drawFixedEndRepeat(tex, x, y, w, h,
+        edgeL, edgeR, tileW, texW, texH);
+
+// Plain tiling (what ContentPanelRenderer/TabBar backgrounds use)
+TextureStretching.drawTiled(tex, x, y, w, h, tileW, tileH);
+
+// Static: stretch as-is; target must be an integer multiple of the source,
+// otherwise IllegalArgumentException
+TextureStretching.drawStatic(tex, x, y, w, h, texW, texH[, alpha]);
+```
+
+### 9.2 mcmeta Data-Driven (Recommended)
+
+Give the texture a `xxx.png.mcmeta` and use the `drawAuto` family — **zero parameters in code**:
+
+```java
+TextureStretching.drawAuto(tex, x, y, w, h,
+        fallbackType, fallbackW, fallbackH, fallbackL, fallbackT, fallbackR, fallbackB);
+// uses mcmeta if present, falls back to the fallback params otherwise
+TextureStretching.drawAutoNinePatch(tex, x, y, w, h, edgeL, edgeT, edgeR, edgeB);
+TextureStretching.drawAutoThreePatch(tex, x, y, w, h, edgeL, edgeR);
+```
+
+`xxx.png.mcmeta` format (the key must be `stretching`):
+
+```json
+{
+  "stretching": {
+    "type": "three_patch",
+    "default": { "width": 16, "height": 16 },
+    "edge": { "left": 2, "right": 2, "top": 2, "bottom": 2 },
+    "tileWidth": 6
+  }
+}
+```
+
+| Key | Description |
+|---|---|
+| `type` | `nine_patch` (default) / `three_patch` / `tile` / `static` |
+| `default` | default logical size, defaults to 32×32 (negative values throw `WrongMetadataError`) |
+| `edge` | edge width. Object (`left/top/right/bottom`) or integer shorthand (all four equal). `nine_patch` defaults to 4, `three_patch` to 2 |
+| `tileWidth` | `three_patch` only: middle repeat unit width; defaults to default.width − left − right |
+
+Metadata is cached globally (`load()` caches; parse failures return null without crashing); `TextureStretchingMetadata.clearCache()` clears it. Unknown `type` throws `WrongMetadataError`.
+
+---
+
+## 10. HUD Text Facades: ActionBar / Title
+
+Don't want to build a UI layout, just want a line of text on the HUD? Use these two static facades.
+
+```java
+// Action bar (floating text above the hotbar)
+ActionBar.show(Text.translatable("my.mod.saved"));      // plain white
+ActionBar.show(Text.literal("Now playing"), true);      // record-style HSV rainbow animation
+ActionBar.clear();
+
+// Title / subtitle (large centered text, mirrors the /title command)
+Title.show(Text.literal("Chapter I"));
+Title.show("Chapter I", "The Overture");                       // title + subtitle
+Title.show(Text.literal("Boss", Style.EMPTY.withColor(0xFF5555).withBold(true)));
+Title.showJson("{\"text\":\"Victory\",\"color\":\"gold\"}");   // raw JSON
+Title.times(10, 70, 20);                            // fade-in/stay/fade-out ticks
+Title.subtitle(Text.literal("Subtitle"));
+Title.actionbar(Text.translatable("my.key"));       // actionbar subcommand
+Title.clear();  Title.reset();
+```
+
+- Must be called on the client thread; rendering happens on the HUD via `ClientOverlayHandler` / `ClientActionBarHandler`.
+- Times set by `Title.times` are **session state**: they persist across saves and servers until a client restart or `reset()` restores the 10/70/20 tick defaults.
+
+---
+
+## 11. Complete Example: A Screen With Tabs
+
+Tying it all together — a settings screen with a nav bar, two tabs, and toast capability:
+
+```java
+// ── 1. Register two tabs (in FMLInitializationEvent or equivalent, before any TabManager) ──
+TabRegistry.registerTab("my_mod_bars", () -> new GeneralTab(), 103, "my_mod.tab.general");
+TabRegistry.registerTab("my_mod_bars", () -> new AdvancedTab(), 104, "my_mod.tab.advanced");
+
+// ── 2. Tab classes ──
+public class GeneralTab extends GridLayoutTab {
+    public GeneralTab() {
+        super(103, "my_mod.tab.general");
+        layout.addChild(Button.builder(Text.translatable("my_mod.btn.apply"), b -> {
+            // apply settings…
+            ActionBar.show(Text.translatable("my_mod.saved"));
+        }).width(Button.SMALL_WIDTH).build());
+        layout.addChild(Checkbox.builder(Text.literal("Enable experimental features"))
+                .selected(false).build());
+    }
+}
+
+public class AdvancedTab extends AbstractScreenTab {
+    public AdvancedTab() {
+        super(104, "my_mod.tab.advanced");
+    }
+
+    @Override
+    public void initGui(TabManager tabManager, int width, int height) {
+        addWidget(new SimpleEditBox(20, 20, 150, 20));
+    }
+
+    @Override
+    public void drawScreen(int mouseX, int mouseY, float partialTicks) {
+        super.drawScreen(mouseX, mouseY, partialTicks);
+        GuiDrawing.drawRect(20, 50, 170, 52, 0xFFFFFFFF);   // custom drawing
+    }
+}
+
+// ── 3. Screen assembly ──
+public class MySettingsScreen extends Screen {
+
+    private final ToastManager toastManager = new ToastManager(mc);
+    private TabManager tabManager;
+
+    public MySettingsScreen() {
+        super(Text.translatable("my_mod.screen.settings"));
+    }
+
+    @Override
+    protected void init() {
+        this.tabManager = new TabManager("my_mod_bars", this);
+        TabBar tabBar = TabBar.builder(tabManager, width)
+                .addAllFromManager()
+                .build(new MyTabBar("my_mod_bars"));   // see section 5.4
+        addRenderableWidget(tabBar);
+        addRenderableWidget(tabManager);               // TabManager is itself a widget
+    }
+
+    @Override
+    public void tick() {
+        toastManager.update();
+    }
+
+    @Override
+    public void drawScreen(int mouseX, int mouseY, float partialTicks) {
+        super.drawScreen(mouseX, mouseY, partialTicks);
+        toastManager.render(mouseX, mouseY, partialTicks);
+    }
+}
+```
+
+## Appendix: Pitfalls Cheat Sheet
+
+1. **Package names**: it's `ui.components` (not `ui.componet`) and `ui.components.tab` (not `ui.tab`) — don't copy the misspellings from old docs.
+2. **Texture paths**: the directory `catframe:textures/gui/seperator/` is spelled "seperator"; the toggle texture is `toggle_swticher` — CatFrame's own historical spellings, quote them verbatim.
+3. **HeaderFooterLayout doesn't draw a background**: `draw()` is a no-op; draw the background yourself.
+4. **Tab registration timing**: must happen before any TabManager is constructed; tabIds within a bar must be unique and match the value passed to the Tab constructor.
+5. **ImageWidget.texture integer-multiple constraint**: non-integer-multiple target sizes throw immediately; use the `sprite` variant for free stretching.
+6. **drawStatic has the same constraint**: target must be an integer multiple of the source, else `IllegalArgumentException`.
+7. **HUD-context overlays can't pause the game**: `isPausingGame() == true` is only allowed in the SCREEN context.
+8. **Write `renderWidget` for new rendering hooks**: the old `render` is deprecated — don't carry it into new code.
