@@ -1,3 +1,4 @@
+
 `ModernItem` is an enhanced subclass of `net.minecraft.item.Item` that provides two core capabilities: **unlimited texture layers** and **dual model rendering (2D inventory + 3D in-hand) with json rendering**.
 
 **Package**: `decok.dfcdvadstf.catframe.ModernItem`
@@ -194,6 +195,8 @@ public class MyItemModel implements ItemModel {
     }
 }
 ```
+> [!NOTE] 
+> This was deprecated hence the item model introduced. For more info [see here](https://github.com/song682/CatFrame/wiki/CatFrame-JSON-Model-System#3-iitemstateprovider--registering-json-model-items)
 
 ### Mixin Call Chain
 
