@@ -1,5 +1,3 @@
-# CatFrame Model Library — Developer Guide
-
 CatFrame brings the 26.1+ resource pack model format to Minecraft 1.7.10 — full inheritance chains, blockstate variants, display transforms, tiled textures, and an extension rendering pipeline. If you're writing a mod that needs custom block or item models, this document is your starting point.
 
 Three interfaces form the public surface of the model library:
@@ -558,10 +556,9 @@ public class GlowExtension implements IModelRenderExtension {
 
 > **TL;DR**: This section is for **resource pack authors** (no Java required) — what can and
 > cannot be replaced with JSON alone, and how to actually replace block / item models.
-> One-line conclusion: **`model_mappings.json` itself can never be touched by a pack** (it is
-> read once from the jar/classpath at startup; a pack copy is never read), but **overwriting
-> `models/` model files or `blockstates/` files works** — take those two routes to replace a
-> block model, not the mappings file.
+> One-line conclusion: **`model_mappings.json` can now be overridden by a pack** (whole-file
+> replacement, merged by `ResourcePackModelDetector` on reload), and so can `models/` model
+> files and `blockstates/` / `items/` files — the full mapping chain is pack-editable.
 
 ### 5.1 The Boundary: What a Resource Pack Can and Cannot Touch
 
@@ -570,21 +567,23 @@ public class GlowExtension implements IModelRenderExtension {
 | `models/**/*.json` | `ModelResolver` → `IResourceManager` (pack-aware), re-read on every (re)bake | ✅ Yes |
 | `blockstates/{name}.json` | classpath at startup + `ResourcePackModelDetector` merge on reload | ✅ Yes (override & pure-add) |
 | `items/{name}.json` (ItemState tree) | classpath at startup + `ResourcePackModelDetector` merge on reload | ✅ Yes (override & pure-add) |
-| `model_mappings.json` | classpath only — `Class.getResourceAsStream` in `NamespaceLoadTask`, loaded once at startup | ❌ **No — a pack copy is never read** |
+| `model_mappings.json` | classpath at startup + `ResourcePackModelDetector` merge on reload (**whole-file replacement**) | ✅ Yes (override & pure-add) |
 
-Why `blockstates/` and `items/` work: `ResourcePackModelDetector` re-scans on every resource
-reload, with candidates = already-loaded entries ∪ registry entries of the namespace. Pack
+Why `blockstates/`, `items/` and `model_mappings.json` work: `ResourcePackModelDetector`
+re-scans on every resource reload — blockstate/item candidates are the already-loaded entries
+∪ registry entries of the namespace, mappings candidates are all registered namespaces. Pack
 layers whose content differs from the classpath baseline are merged into `loadedBlockstates` /
-`loadedItemStates`, then models are re-registered (`registerAllModels` for blocks, incremental
-rebuild for items). Pure additions count too — a pack can ship a blockstate for a block that had
-none.
+`loadedItemStates` / `loadedMappings`, then models are re-registered (`registerAllModels` for
+blocks, incremental rebuild for items). Pure additions count too — a pack can ship a
+blockstate for a block that had none, or a `model_mappings.json` for a namespace whose jar
+shipped none.
 
 > **Key points**: `models/` is re-read through `IResourceManager` on every (re)bake, so pack
-> overrides take effect naturally; `blockstates/` and `items/` are content-compared by
-> `ResourcePackModelDetector` on every reload, and both overrides and pure additions are merged
-> into the data layer and trigger re-registration. The one exception is `model_mappings.json`,
-> which is read from the classpath only and loaded once at startup — **the “block → model /
-> blockstate” mapping relationship itself can never be changed by a pack**.
+> overrides take effect naturally; `blockstates/`, `items/` and `model_mappings.json` are
+> content-compared by `ResourcePackModelDetector` on every reload, and both overrides and pure
+> additions are merged into the data layer and trigger re-registration. One caveat: the
+> mappings merge is **whole-file replacement**, not per-entry merging — a pack must ship the
+> complete file, and entries missing from the pack version vanish.
 
 ### 5.2 Block Support in model_mappings.json (for reference)
 
@@ -604,6 +603,11 @@ skips any block already registered.
 > old IDs routed straight into the full blockstate pipeline. Any loaded blockstate (including
 > pack overrides) outranks a mappings entry — editing mappings is useless for a block that
 > already has a blockstate.
+>
+> A pack can override the whole file (see §5.1): drop `assets/{ns}/model_mappings.json` into
+> your pack and re-ship **every** entry you want to keep plus your additions — entries omitted
+> from the pack file are dropped (whole-file replacement). Keep the `state_mapping` flag
+> consistent with the entries you ship.
 
 ### 5.3 How to Replace a Block Model (practical recipes)
 
@@ -639,8 +643,8 @@ assets/minecraft/
 
 - Overwrite `items/{name}.json` (ItemState decision tree — highest priority tier), or
   `models/item/{name}.json` (convention-path fallback). See `ITEM_STATE.md` for the tree format.
-- `model_mappings.json` `items` entries are classpath-frozen like blocks — don't rely on packs
-  changing them.
+- Or replace the whole `model_mappings.json` in your pack (whole-file replacement — keep the
+  `state_mapping` flag consistent and re-ship every entry you want to keep).
 
 > **Key points**:
 > - **Recipe A (recommended)**: overwrite the target model file — geometry / texture
@@ -648,8 +652,9 @@ assets/minecraft/
 > - **Recipe B**: overwrite or purely add a `blockstates/` file — upgrades the block to the
 >   full state pipeline (variants / multipart), also works for blocks that previously had only
 >   a `model_mappings` entry and no blockstate;
-> - **Recipe C**: on the item side, prefer overwriting the `items/` decision tree or the
->   `models/item/` convention path; `model_mappings.json` `items` entries are equally frozen.
+> - **Recipe C**: on the item side, overwrite the `items/` decision tree, the
+>   `models/item/` convention path, or the whole `model_mappings.json` (whole-file
+>   replacement).
 
 ### 5.4 Known Limits
 
@@ -657,8 +662,9 @@ assets/minecraft/
    models; a pack model referencing a texture that was never registered falls back to
    missingno (purple-black). Geometry / property / decision overrides work fully; brand-new
    textures require mod-side registration (`preInit` texture collection).
-2. **`model_mappings.json` is frozen at startup.** Reloads never re-read it; mapping
-   relationships themselves cannot be changed by packs.
+2. **`model_mappings.json` override = whole-file replacement.** A pack that ships the file
+   replaces the jar version entirely — partial edits are impossible, so re-ship every entry
+   you want to keep.
 3. **Legacy `blocks` entries are single-model**, no metadata variants — use a blockstate for
    per-metadata visuals.
 4. **Blockstate priority**: to change a block that already has a blockstate, use Recipe A or B;
@@ -667,8 +673,8 @@ assets/minecraft/
 > **Key points**: the biggest trap is **new textures are not in the atlas** — geometry
 > replacement is fine, but any texture referenced by the model must already have been collected
 > by CatFrame at startup (reusing vanilla / existing textures is safest), otherwise it renders
-> as missingno. Other limits: mappings are frozen at startup, legacy single models have no
-> metadata variants, and blockstates always outrank mappings.
+> as missingno. Other limits: mappings overrides are whole-file replacements, legacy single
+> models have no metadata variants, and blockstates always outrank mappings.
 
 ### 5.5 Verification Workflow
 
@@ -677,7 +683,7 @@ assets/minecraft/
 2. Pick the override level: geometry only → Recipe A; state logic (variants / multipart) →
    Recipe B.
 3. Reload resources in-game (F3+T in 1.7.10 triggers `refreshResources`) and check the log:
-   - `ResourcePackModelDetector: detected N model overrides, N blockstate overrides, N item state overrides`
+   - `ResourcePackModelDetector: detected N model overrides, N blockstate overrides, N item state overrides, N mapping overrides`
    - `VanillaModelManager: Registered N block models, N item models (N Forge renderers)`
 4. If the block renders missingno, the referenced texture was never collected — switch to an
    existing texture or ask the mod author to register it.
