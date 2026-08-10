@@ -1,5 +1,3 @@
-# CatFrame Model Library — Developer Guide
-
 CatFrame brings the 26.1+ resource pack model format to Minecraft 1.7.10 — full inheritance chains, blockstate variants, display transforms, tiled textures, and an extension rendering pipeline. If you're writing a mod that needs custom block or item models, this document is your starting point.
 
 Three interfaces form the public surface of the model library:
