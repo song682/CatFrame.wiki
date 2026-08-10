@@ -1,4 +1,3 @@
-
 `ModernItem` is an enhanced subclass of `net.minecraft.item.Item` that provides two core capabilities: **unlimited texture layers** and **dual model rendering (2D inventory + 3D in-hand) with json rendering**.
 
 **Package**: `decok.dfcdvadstf.catframe.ModernItem`
