@@ -1,5 +1,3 @@
-CatFrame Built-in Resource Packs
-
 CatFrame can ship **built-in resource packs**: packs that live on the classpath under `builtin_packs/<id>/` — inside the mod jar in production, inside the resource output directory during development. They appear in the vanilla **Resource Packs** screen exactly like ordinary file packs (placed side by side in the same list, same enable/disable/reorder interaction), and the selection is persisted to `options.txt`.
 
 > Client-only: the vanilla `ResourcePackRepository` is a client class, and the mixins backing this feature are declared as client mixins — dedicated servers never touch any of it.
@@ -11,26 +9,26 @@ Package: `decok.dfcdvadstf.catframe.resources.builtin`
 | Class | Role |
 | --- | --- |
 | `BuiltinPackDescriptor` | Immutable pack identity + translation keys. Deliberately free of Minecraft classes. |
-| `BuiltinPackRegistry` | Static registry keyed by pack id. Safe from the coremod stage and from game threads. |
+| `BuiltinPackRegistry` | Static registry keyed by pack id. Free of Minecraft classes and safe to call from any thread and any load stage. |
 | `BuiltinResourcePack` | `IResourcePack` implementation serving `builtin_packs/<id>/` from the classpath. |
 | `BuiltinPackInjector` | Bridges the registry into the vanilla repository rebuild cycle. |
 | `BuiltinPackBootstrap` | One-shot startup bootstrap: rebuilds the repository and restores the enabled state on the first refresh after preInit. |
-| `BuiltinPackEntry` | Duck interface the early mixin adds to `ResourcePackRepository.Entry`. |
+| `BuiltinPackEntry` | Duck interface the repository mixins add to `ResourcePackRepository.Entry`. |
 
-Supporting early mixins (declared as `Mixins.EarlyMixin.BUILTIN_RESOURCE_PACKS`, config `mixins.catframe.early.json`):
+Supporting mixins (declared as `Mixins.NormalMixin.BUILTIN_RESOURCE_PACKS`, config `mixins.catframe.json`):
 
 | Mixin | Job |
 | --- | --- |
-| `MixinResourcePackRepository` | HEAD/RETURN hooks on `updateRepositoryEntriesAll` — capture and re-inject built-in entries. |
-| `MixinResourcePackRepositoryEntry` | Marker, private-field wiring, and `updateResourcePack()` cancellation for built-in entries. |
-| `MixinResourcePackListEntryFound` | Swaps the GUI title for the localized pack name at render time. |
+| `MixinBuiltinResourcePackRepository` | HEAD/RETURN hooks on `updateRepositoryEntriesAll` — capture and re-inject built-in entries. |
+| `MixinBuiltinResourcePackRepositoryEntry` | Marker, private-field wiring, and `updateResourcePack()` cancellation for built-in entries. |
+| `MixinBuiltinResourcePackListEntryFound` | Swaps the GUI title for the localized pack name at render time. |
 
-The bootstrap is driven by one ordinary mixin, `MixinMinecraftRefreshResources` (declared as `Mixins.NormalMixin.BUILTIN_PACK_BOOTSTRAP`, config `mixins.catframe.json`): it forwards the head of `Minecraft.refreshResources()` to `BuiltinPackBootstrap`.
+The bootstrap is driven by `MixinMinecraftRefreshResources` (declared as `Mixins.NormalMixin.BUILTIN_PACK_BOOTSTRAP`, same config): it forwards the head of `Minecraft.refreshResources()` to `BuiltinPackBootstrap`.
 
 ## Lifecycle
 
-1. **Coremod stage** — `CatFrameEarlyMixinPlugin` seeds `BuiltinPackRegistry` with descriptors (data only; no game class may be touched). This is the only mod-side code that runs before the vanilla repository exists.
-2. **Startup** — `Minecraft`'s constructor builds the `ResourcePackRepository` **first** and only afterwards hands over to FML (`loadMods`, then `initializeMods` → preInit). The repository constructor runs its first `updateRepositoryEntriesAll()`; the mixin injects the built-in entries into that very first list, and then the vanilla name-matching loop restores the enabled state from `GameSettings.resourcePacks` (loaded from `options.txt`) by matching `builtin/<id>` names. This restore only reaches packs whose registration already ran — the coremod stage.
+1. **Registration** — mods seed `BuiltinPackRegistry` with descriptors (data only; no game class involved). CatFrame registers its own `example` pack from `ClientProxy.preInit`, gated by the `enableBuiltinExampleResource` config. The registry is free of Minecraft classes, so registration itself is safe from any load stage and any thread.
+2. **Startup** — `Minecraft.startGame()` constructs the `ResourcePackRepository` **first** and only afterwards hands over to FML (`beginMinecraftLoading` → `loadMods`, then `initializeMods` → preInit). The repository constructor runs its first `updateRepositoryEntriesAll()`; the repository mixins inject whatever built-in entries exist by then, and the vanilla name-matching loop restores their enabled state from `GameSettings.resourcePacks` (loaded from `options.txt`) by matching `builtin/<id>` names. Everything in this project registers from preInit onwards, so the first build has no built-in entries — their injection and restore happens at the startup bootstrap below.
 3. **Startup refresh after preInit** — FML refreshes the resources a second time right after `initializeMods` returned; that refresh is the bootstrap point. `BuiltinPackBootstrap` rebuilds the repository — injecting packs registered by ordinary mods in the meantime (preInit, postInit) — and re-runs the name-matching restore before the refresh reads the enabled entries, so such a pack is live on that very launch without visiting the screen.
 4. **Resource pack screen** — opening the screen triggers another rebuild. Built-in entries are preserved across rebuilds (the same entry objects are reused, so their bound icon textures stay valid), and packs registered at runtime appear here for the first time.
 5. **Done / resource reload** — `Minecraft.refreshResources()` pulls `getResourcePack()` from every enabled entry, so a `BuiltinResourcePack` re-serves its classpath content: edited pack files take effect without a restart.
@@ -63,7 +61,7 @@ Registering the same `id` twice replaces the previous descriptor and logs a warn
 
 | Registration stage | Behaviour |
 | --- | --- |
-| Coremod stage (before `Minecraft`'s constructor) | Included in the very first repository build, so a previously enabled state is restored on that same launch. |
+| Earliest load stages (before the repository is constructed) | Included in the very first repository build, so a previously enabled state is restored on that same launch. |
 | preInit / postInit (before the startup refresh that follows preInit) | Injected and restored by the startup bootstrap, so a previously enabled state is live on that same launch — no screen visit needed. |
 | Runtime registration (after the startup bootstrap) | Appears the next time the repository rebuilds (opening the Resource Packs screen). The enabled state **cannot be restored automatically** — such a registration only ever runs after the bootstrap — so such packs start disabled on every launch and must be re-enabled by the player. |
 
